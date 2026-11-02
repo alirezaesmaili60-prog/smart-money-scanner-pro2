@@ -1,0 +1,178 @@
+"""Synthetic API contracts only; never contacts TSETMC."""
+import asyncio
+from dataclasses import asdict, replace
+from datetime import date
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from config import Settings
+from history import (HistoryClient, HistoryError, HistoryStore, download_history,
+                     main, parse_clients, parse_prices, session_date)
+
+
+def price_payload():
+    return {"closingPriceDaily": [dict(insCode=123, dEven=20250104, priceFirst=100,
+        priceMax=110, priceMin=90, pClosing=103, pDrCotVal=105, priceYesterday=99,
+        qTotTran5J=1000, qTotCap=103000, zTotTran=20)]}
+
+
+def client_payload():
+    return {"clientType": [dict(insCode=123, recDate="2025-01-04T00:00:00", buy_I_Volume=800,
+        sell_I_Volume=200, buy_CountI=10, sell_CountI=20, buy_N_Volume=200,
+        sell_N_Volume=800, buy_CountN=2, sell_CountN=3)]}
+
+
+def test_parse_daily_units_dates_and_counts():
+    p = parse_prices(price_payload(), "123")[0]
+    c = parse_clients(client_payload(), "123")[0]
+    assert p.trading_date == c.trading_date == "2025-01-04"
+    assert p.close_price == 103 and p.last_price == 105
+    assert p.volume == 1000 and p.turnover_rials == 103000
+    assert c.real_buy_volume == 800 and c.real_sell_count == 20
+    assert c.institutional_buy_count == 2
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda r: r.pop("qTotTran5J"), lambda r: r.update(pClosing=float("nan")),
+    lambda r: r.update(dEven=20250230), lambda r: r.update(insCode=999),
+    lambda r: r.update(priceMin=109), lambda r: r.update(zTotTran=1.5),
+    lambda r: r.update(qTotTran5J=True), lambda r: r.update(recDate="2025-01-05"),
+])
+def test_invalid_history_fails_closed(mutation):
+    data = price_payload()
+    mutation(data["closingPriceDaily"][0])
+    with pytest.raises(ValueError):
+        parse_prices(data, "123")
+
+
+@pytest.mark.parametrize("data", [{}, {"closingPriceDaily": []}, {"closingPriceDaily": "bad"}])
+def test_missing_history_not_fabricated(data):
+    with pytest.raises(HistoryError):
+        parse_prices(data, "123")
+
+
+def test_duplicate_dates_rejected():
+    data = price_payload()
+    data["closingPriceDaily"] *= 2
+    with pytest.raises(HistoryError):
+        parse_prices(data, "123")
+
+
+def test_store_upsert_audit_provenance_and_windows_release(tmp_path):
+    path = tmp_path / "cache.sqlite3"
+    store = HistoryStore(path)
+    prices, clients = parse_prices(price_payload(), "123"), parse_clients(client_payload(), "123")
+    try:
+        store.save(prices, clients)
+        store.save(prices, clients)
+        p, c, source = store.load("123")
+        assert len(p) == len(c) == 1
+        assert p[0] == prices[0] and source == ["tsetmc_daily_api"]
+        with pytest.raises(HistoryError, match="mix"):
+            store.save(prices, clients, source="synthetic_demo")
+    finally:
+        store.close()
+    path.unlink()  # On Windows, this catches retained reader/engine handles too.
+
+
+def test_http_mock_proxies_search_and_download(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+    requests = []
+    async def no_wait(_):
+        pass
+    monkeypatch.setattr("history.asyncio.sleep", no_wait)
+
+    def handle(request):
+        requests.append(request)
+        if "GetInstrumentSearch" in request.url.path:
+            return httpx.Response(200, json={"instrumentSearch": [{"insCode":123,"lVal18AFC":"نمونه"}]})
+        return httpx.Response(200, json=price_payload() if "ClosingPrice" in request.url.path else client_payload())
+
+    async def run():
+        client = HistoryClient(Settings(), transport=httpx.MockTransport(handle))
+        try:
+            assert (await client.search("نمونه"))[0]["inscode"] == "123"
+            p, c = await client.download("123")
+            assert parse_prices(p, "123") and parse_clients(c, "123")
+            assert client.client._trust_env is False
+            assert all(r.url.host == "cdn.tsetmc.com" for r in requests)
+        finally:
+            await client.close()
+    asyncio.run(run())
+
+
+def test_retry_after_and_long_cooldown(monkeypatch):
+    pauses, calls = [], []
+    async def sleep(delay):
+        pauses.append(delay)
+    monkeypatch.setattr("history.asyncio.sleep", sleep)
+    def handle(request):
+        calls.append(request)
+        return httpx.Response(429, headers={"Retry-After":"2"}) if len(calls) == 1 else httpx.Response(200, json=price_payload())
+    async def run():
+        client = HistoryClient(Settings(), transport=httpx.MockTransport(handle))
+        try:
+            assert await client.get("test")
+        finally:
+            await client.close()
+        client = HistoryClient(Settings(), transport=httpx.MockTransport(lambda r: httpx.Response(429,headers={"Retry-After":"3600"})))
+        try:
+            with pytest.raises(HistoryError, match="cooldown"):
+                await client.get("test")
+        finally:
+            await client.close()
+    asyncio.run(run())
+    assert pauses == [2]
+
+
+def test_download_cache_range_raw_and_no_live_requests(tmp_path, monkeypatch):
+    async def download(self, code):
+        assert code == "123"
+        return price_payload(), client_payload()
+    async def sleep(_):
+        pass
+    monkeypatch.setattr(HistoryClient, "download", download)
+    monkeypatch.setattr("history.asyncio.sleep", sleep)
+    args = SimpleNamespace(search=None, inscode=["123"], start=date(2025,1,1), end=date(2025,2,1),
+                           database=tmp_path/"history.sqlite3", raw_dir=tmp_path/"raw")
+    result = asyncio.run(download_history(args, Settings()))
+    assert result["instruments"][0]["matched_days"] == 1
+    assert result["today_excluded"] is True
+    assert len(list((tmp_path/"raw").glob("123/*.json"))) == 2
+
+
+def test_history_requires_explicit_local_ack_before_network(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["history.py", "--search", "نمونه"])
+    with pytest.raises(SystemExit) as result:
+        main()
+    assert result.value.code == 2
+
+
+def test_current_day_is_excluded_even_if_requested(tmp_path,monkeypatch):
+    from datetime import datetime
+    from config import TEHRAN
+    today = datetime.now(TEHRAN).date()
+    p, c = price_payload(), client_payload()
+    p["closingPriceDaily"][0]["dEven"] = int(today.strftime("%Y%m%d"))
+    c["clientType"][0]["recDate"] = today.isoformat()
+    async def download(self, code):
+        return p,c
+    monkeypatch.setattr(HistoryClient,"download",download)
+    args=SimpleNamespace(search=None,inscode=["123"],start=today,end=today,
+                         database=tmp_path/"current.sqlite3",raw_dir=tmp_path/"raw")
+    with pytest.raises(HistoryError,match="No completed"):
+        asyncio.run(download_history(args,Settings()))
+
+
+def test_request_schema_error_and_denial_visible_no_silent_fallback():
+    async def run():
+        for response in [httpx.Response(403),httpx.Response(200,text="<html>not data</html>")]:
+            client=HistoryClient(Settings(),transport=httpx.MockTransport(lambda r:response))
+            try:
+                with pytest.raises(HistoryError):
+                    await client.get("test")
+            finally:
+                await client.close()
+    asyncio.run(run())

@@ -1,5 +1,24 @@
 # Validation record
 
+## History and replay update
+
+Validated on Python 3.12/Linux: **148 tests passed**, and `pip check` reported
+no broken requirements. New coverage includes synthetic official daily-price,
+client-type and instrument-search response contracts; retry/cooldown and proxy
+isolation; daily cache upserts and provenance; completed-day filtering; daily
+next-session entries, prior-only volume windows, reference-price breaks and
+costs; lossless recording, replay equivalence, mixed/truncated archives and
+incomplete-replay rejection. No live TSETMC requests were made.
+
+The daily CLI demo evaluated three synthetic signals across 120 synthetic
+sessions. It verifies code execution, not market performance. The intraday
+record/replay test reconstructed the original generated signals and evaluated
+their subsequent observations. The Streamlit demo functional test also passed.
+History/search API availability and actual field compatibility still require
+local-machine validation. Windows/macOS were not directly executed here.
+
+## Initial version
+
 Validated in the development workspace with Python 3.12 on Linux:
 
 - `python -m pytest -q`: **106 passed**, no skipped tests.

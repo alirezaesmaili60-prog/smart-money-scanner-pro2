@@ -15,7 +15,7 @@ def test_dashboard_renders_actual_demo_batch(tmp_path, monkeypatch):
             monkeypatch.delenv(name)
     database_path = tmp_path / "demo.db"
     status_path = tmp_path / "status.json"
-    settings = Settings(database_path=database_path, status_path=status_path)
+    settings = Settings(database_path=database_path, status_path=status_path, recording_path=tmp_path / "snapshots")
     state = asyncio.run(run_engine(settings, demo=True, cycles=1))
     assert state["signals"] > 0
     monkeypatch.setenv("TSE_STATUS_PATH", str(status_path))

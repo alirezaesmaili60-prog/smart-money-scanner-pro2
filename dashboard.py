@@ -91,6 +91,9 @@ def render() -> None:
             st.info("حافظه پنجره‌های زمانی در حال تکمیل است.")
         if status.get("error"):
             st.error(str(status["error"]))
+        if status.get("recording_file"):
+            st.caption("فایل snapshotهای ورودی برای بازپخش آفلاین:")
+            st.code(status["recording_file"], language=None)
         if source == "live":
             st.write("نمادهای تطبیق‌یافته / سهام طبقه‌بندی‌شده / وضعیت مجاز تأییدشده:",
                      status.get("matched_stocks", 0), "/", status.get("classified_stocks", 0),

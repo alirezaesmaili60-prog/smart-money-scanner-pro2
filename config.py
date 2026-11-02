@@ -16,6 +16,9 @@ class Settings:
     database_path: Path = ROOT / "tse_smart_money.db"
     status_path: Path = ROOT / ".runtime" / "status.json"
     metadata_path: Path | None = None
+    recording_enabled: bool = True
+    recording_path: Path = ROOT / "data" / "snapshots"
+    history_api_base: str = "https://cdn.tsetmc.com/api"
     poll_interval_seconds: float = 30
     market_url: str = "https://old.tsetmc.com/tsev2/data/MarketWatchPlus.aspx"
     client_url: str = "https://old.tsetmc.com/tsev2/data/ClientTypeAll.aspx"
@@ -83,7 +86,7 @@ class Settings:
         if not (math.isfinite(self.price_change_min) and math.isfinite(self.price_change_max)
                 and self.price_change_min < self.price_change_max):
             raise ValueError("Invalid price change range")
-        for name in ("market_url", "client_url"):
+        for name in ("market_url", "client_url", "history_api_base"):
             parsed = urlsplit(getattr(self, name))
             if (parsed.scheme != "https" or parsed.username or parsed.password
                     or not parsed.hostname or not (parsed.hostname == "tsetmc.com"
@@ -129,8 +132,8 @@ class Settings:
                 values[f.name] = int(raw)
             else:
                 values[f.name] = raw or None if f.name == "telegram_proxy" else raw
-        if values.get("database_path", defaults.database_path) is None or values.get("status_path", defaults.status_path) is None:
-            raise ValueError("Database and status paths cannot be empty")
+        if any(values.get(name, getattr(defaults, name)) is None for name in ("database_path", "status_path", "recording_path")):
+            raise ValueError("Database, status and recording paths cannot be empty")
         return cls(**values)
 
     def in_trading_session(self, now: datetime) -> bool:

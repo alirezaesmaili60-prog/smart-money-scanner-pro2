@@ -22,6 +22,7 @@ from database import Database
 from demo import demo_snapshot
 from enrichment import OfficialEnricher
 from fetcher import TSEFetcher
+from recording import append_snapshot
 
 log = logging.getLogger("tse_engine")
 UTC = timezone.utc
@@ -103,7 +104,10 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                         state["matched_stocks"] = len(snapshot.stocks)
                         state["classified_stocks"] = sum(s.instrument_type in {"equity", "stock", "common_stock"} for s in snapshot.stocks)
                         state["verified_active_stocks"] = sum((s.trading_status or "").lower() in {"a", "active", "trading"} for s in snapshot.stocks)
-                        result = analyzer.analyze(snapshot)
+                        analysis_at = datetime.now(UTC)
+                        if settings.recording_enabled:
+                            state["recording_file"] = str(append_snapshot(settings.recording_path, snapshot, recorded_at=analysis_at))
+                        result = analyzer.analyze(snapshot, now=analysis_at)
                         # A slow acquisition can cross the configured close boundary.
                         if not demo and not settings.in_trading_session(datetime.now(UTC)):
                             for metric in result.stocks:

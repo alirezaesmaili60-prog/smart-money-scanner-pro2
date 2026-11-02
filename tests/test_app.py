@@ -13,7 +13,8 @@ from database import Database
 
 def local_settings(tmp_path):
     return replace(Settings(), database_path=tmp_path / "test.db",
-                   status_path=tmp_path / "state.json", poll_interval_seconds=0.001)
+                   status_path=tmp_path / "state.json", poll_interval_seconds=0.001,
+                   recording_path=tmp_path / "snapshots")
 
 
 def test_demo_end_to_end_persistence_restart_and_no_network(tmp_path, monkeypatch):
@@ -42,6 +43,9 @@ def test_demo_end_to_end_persistence_restart_and_no_network(tmp_path, monkeypatc
     again = asyncio.run(run_engine(settings, demo=True, cycles=1))
     assert again["signals"] == 0
     assert json.loads(settings.status_path.read_text())["source"] == "demo"
+    files = list(settings.recording_path.glob("demo/*.jsonl"))
+    assert len(files) == 1
+    assert len(files[0].read_text(encoding="utf-8").splitlines()) == 4
 
 
 def test_outside_session_does_not_fetch_or_signal(tmp_path, monkeypatch):

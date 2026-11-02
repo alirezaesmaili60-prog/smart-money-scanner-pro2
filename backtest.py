@@ -109,6 +109,9 @@ def from_database(path, **kwargs):
     path = Path(path).resolve()
     if not path.is_file():
         raise ValueError("Database does not exist; record market snapshots first")
+    manifest = path.with_suffix(".manifest.json")
+    if manifest.is_file() and json.loads(manifest.read_text(encoding="utf-8")).get("status") != "complete":
+        raise ValueError("Replay was incomplete; this database cannot be evaluated")
     # sqlite3.Connection's context manager ends a transaction but does NOT
     # close the connection. Explicit closing also releases Windows file locks.
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
