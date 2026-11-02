@@ -9,7 +9,7 @@ import pytest
 
 from config import Settings
 from history import (HistoryClient, HistoryError, HistoryStore, download_history,
-                     main, parse_clients, parse_prices, session_date)
+                     cached_responses, main, parse_clients, parse_prices, save_response, session_date)
 
 
 def price_payload():
@@ -176,3 +176,72 @@ def test_request_schema_error_and_denial_visible_no_silent_fallback():
             finally:
                 await client.close()
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("previous,low,high,reference", [(100,110,110,108),(120,110,110,112)])
+def test_tse_reference_close_can_lie_outside_traded_range(previous,low,high,reference):
+    data=price_payload()
+    data["closingPriceDaily"][0].update(priceYesterday=previous,priceMin=low,priceMax=high,
+                                       priceFirst=110,pDrCotVal=110,pClosing=reference)
+    parsed=parse_prices(data,"123")[0]
+    assert parsed.close_price==reference
+    assert parsed.last_price==110
+
+
+@pytest.mark.parametrize("change", [{"pClosing":120},{"pDrCotVal":111},{"priceFirst":89},{"pClosing":0},{"zTotTran":0}])
+def test_still_rejects_impossible_prices_and_has_row_date(change):
+    data=price_payload()
+    data["closingPriceDaily"][0].update(change)
+    with pytest.raises(HistoryError,match="123 2025-01-04"):
+        parse_prices(data,"123")
+
+
+def test_filter_requested_period_before_financial_validation():
+    data=price_payload()
+    old=dict(data["closingPriceDaily"][0],dEven=20240101,pClosing=1000000)
+    data["closingPriceDaily"].append(old)
+    with pytest.raises(HistoryError,match="2024-01-01"):
+        parse_prices(data,"123")
+    assert len(parse_prices(data,"123",start=date(2025,1,1),end=date(2025,1,31)))==1
+    client_data=client_payload()
+    client_data["clientType"].append(dict(client_data["clientType"][0],recDate="2024-01-01",buy_CountI=-1))
+    assert len(parse_clients(client_data,"123",start=date(2025,1,1)))==1
+
+
+def test_import_raw_cache_offline_without_http_client(tmp_path,monkeypatch):
+    raw=tmp_path/"raw"
+    save_response(raw,"123","prices",price_payload())
+    save_response(raw,"123","clients",client_payload())
+    def forbidden(*a,**kw):
+        pytest.fail("Offline cache import constructed a network client")
+    monkeypatch.setattr("history.HistoryClient",forbidden)
+    args=SimpleNamespace(search=None,inscode=["123"],start=date(2025,1,1),end=date(2025,2,1),
+                         raw_dir=raw,database=tmp_path/"import.sqlite3",from_cache=True)
+    result=asyncio.run(download_history(args,Settings()))
+    assert result["from_local_cache"] is True
+    assert result["instruments"][0]["matched_days"]==1
+
+
+def test_cache_checksum_and_missing_pair_are_not_silently_bypassed(tmp_path):
+    import json
+    price_file=save_response(tmp_path,"123","prices",price_payload())
+    with pytest.raises(HistoryError,match="No saved clients"):
+        cached_responses(tmp_path,"123")
+    save_response(tmp_path,"123","clients",client_payload())
+    document=json.loads(price_file.read_text(encoding="utf-8"))
+    document["payload"]["closingPriceDaily"][0]["pClosing"]=100
+    price_file.write_text(json.dumps(document),encoding="utf-8")
+    with pytest.raises(HistoryError,match="checksum"):
+        cached_responses(tmp_path,"123")
+
+
+def test_cache_rejects_mismatched_acquisition_times(tmp_path):
+    import json
+    from datetime import datetime,timedelta
+    save_response(tmp_path,"123","prices",price_payload())
+    clients_file=save_response(tmp_path,"123","clients",client_payload())
+    document=json.loads(clients_file.read_text(encoding="utf-8"))
+    document["fetched_at"]=(datetime.fromisoformat(document["fetched_at"])-timedelta(days=1)).isoformat()
+    clients_file.write_text(json.dumps(document),encoding="utf-8")
+    with pytest.raises(HistoryError,match="matching acquisition"):
+        cached_responses(tmp_path,"123")

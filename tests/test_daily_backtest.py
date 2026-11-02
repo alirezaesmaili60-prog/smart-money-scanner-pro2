@@ -79,3 +79,14 @@ def test_volume_baseline_not_compared_across_reference_break(daily):
 def test_daily_invalid_parameters(daily,kwargs):
     with pytest.raises(ValueError):
         study(*daily,Settings(),**kwargs)
+
+
+def test_exit_uses_last_trade_not_non_executable_reference_close(daily):
+    prices,clients=daily
+    prices[45]=replace(prices[45],last_price=prices[45].close_price*.995)
+    report=study(prices,clients,Settings())
+    trade=report["trades"][0]
+    assert trade["exit_last_rials"]==prices[45].last_price
+    assert trade["exit_reference_close_rials"]==prices[45].close_price
+    assert trade["gross_return_percent"]==pytest.approx((prices[45].last_price/prices[41].open_price-1)*100)
+    assert report["rules"]["exit"]=="Nth_traded_session_last_trade"

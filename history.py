@@ -84,7 +84,7 @@ class DailyClients:
     institutional_sell_count: int
 
 
-def _rows(payload, key, inscode):
+def _rows(payload, key, inscode, *, start=None, end=None):
     if not isinstance(payload, dict) or not isinstance(payload.get(key), list) or not payload[key]:
         raise HistoryError(f"Empty/unsupported {key} history; no data was fabricated")
     seen = set()
@@ -94,30 +94,48 @@ def _rows(payload, key, inscode):
         if row.get("insCode") is not None and str(row["insCode"]) != inscode:
             raise HistoryError("History instrument mismatch")
         day = session_date(row)
+        # Filter before parsing/validating financial fields from old sessions.
+        # Unrelated historical rows must not block the requested date window.
+        if (start and date.fromisoformat(day) < start) or (end and date.fromisoformat(day) > end):
+            continue
         if day in seen:
             raise HistoryError("Duplicate instrument/date history row")
         seen.add(day)
         yield day, row
 
 
-def parse_prices(payload, inscode):
+def parse_prices(payload, inscode, *, start=None, end=None):
     result = []
-    for day, row in _rows(payload, "closingPriceDaily", inscode):
-        item = DailyPrice(inscode, day, numeric(row, "priceFirst"), numeric(row, "priceMax"),
-                          numeric(row, "priceMin"), numeric(row, "pClosing"), numeric(row, "pDrCotVal"),
-                          numeric(row, "priceYesterday"), numeric(row, "qTotTran5J"),
-                          numeric(row, "qTotCap"), numeric(row, "zTotTran", integer=True))
-        if item.volume > 0 and (item.trade_count <= 0 or item.low_price <= 0
-                or not all(item.low_price <= price <= item.high_price for price in
-                           (item.open_price, item.close_price, item.last_price))):
-            raise HistoryError("Inconsistent traded-day OHLC/volume")
+    for day, row in _rows(payload, "closingPriceDaily", inscode, start=start, end=end):
+        try:
+            item = DailyPrice(inscode, day, numeric(row, "priceFirst"), numeric(row, "priceMax"),
+                              numeric(row, "priceMin"), numeric(row, "pClosing"), numeric(row, "pDrCotVal"),
+                              numeric(row, "priceYesterday"), numeric(row, "qTotTran5J"),
+                              numeric(row, "qTotCap"), numeric(row, "zTotTran", integer=True))
+            if item.low_price > item.high_price:
+                raise HistoryError("priceMin exceeds priceMax")
+            if item.volume > 0:
+                if item.trade_count <= 0 or item.low_price <= 0 or item.close_price <= 0:
+                    raise HistoryError("Traded session requires positive count/minimum/reference close")
+                # priceFirst/pDrCotVal are executed trades. pClosing is the TSE
+                # reference close, influenced by base volume and yesterday's
+                # reference; it need not lie within today's traded price range.
+                if not all(item.low_price <= price <= item.high_price for price in
+                           (item.open_price, item.last_price)):
+                    raise HistoryError("First/last trade outside priceMin..priceMax")
+                reference_low = min(item.low_price, item.previous_close) if item.previous_close > 0 else item.low_price
+                reference_high = max(item.high_price, item.previous_close)
+                if not reference_low <= item.close_price <= reference_high:
+                    raise HistoryError("Reference close outside previous-close/traded-price envelope")
+        except HistoryError as exc:
+            raise HistoryError(f"{inscode} {day}: {exc}") from exc
         result.append(item)
     return sorted(result, key=lambda item: item.trading_date)
 
 
-def parse_clients(payload, inscode):
+def parse_clients(payload, inscode, *, start=None, end=None):
     result = []
-    for day, row in _rows(payload, "clientType", inscode):
+    for day, row in _rows(payload, "clientType", inscode, start=start, end=end):
         result.append(DailyClients(inscode, day, numeric(row, "buy_I_Volume"),
                                    numeric(row, "sell_I_Volume"), numeric(row, "buy_CountI", integer=True),
                                    numeric(row, "sell_CountI", integer=True), numeric(row, "buy_N_Volume"),
@@ -268,35 +286,71 @@ def save_response(root, inscode, kind, payload):
     return path
 
 
+def cached_responses(root, inscode):
+    """Load the latest saved response pair locally; never substitutes network data."""
+    values, times = [], []
+    for kind in ("prices", "clients"):
+        files = sorted((Path(root) / inscode).glob(f"*_{kind}_*.json"))
+        if not files:
+            raise HistoryError(f"No saved {kind} response for {inscode}; download normally first")
+        document = json.loads(files[-1].read_text(encoding="utf-8-sig"))
+        if (document.get("source") != "tsetmc_daily_api" or document.get("kind") != kind
+                or document.get("inscode") != inscode):
+            raise HistoryError(f"Cached {kind} source/identity mismatch")
+        payload = document.get("payload")
+        encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        if hashlib.sha256(encoded).hexdigest() != document.get("payload_sha256"):
+            raise HistoryError(f"Cached {kind} payload checksum mismatch")
+        at = datetime.fromisoformat(document["fetched_at"])
+        if at.tzinfo is None or at.utcoffset() is None:
+            raise HistoryError("Cached response receipt time must have a timezone")
+        times.append(at)
+        values.append(payload)
+    if abs((times[0] - times[1]).total_seconds()) > 60:
+        raise HistoryError("Latest saved price/client responses are not a matching acquisition pair; download again")
+    return *values, max(times)
+
+
 async def download_history(args, settings):
-    client = HistoryClient(settings)
+    from_cache = getattr(args, "from_cache", False)
+    client = None if from_cache else HistoryClient(settings)
     store = None
     try:
         if args.search:
+            if from_cache:
+                raise HistoryError("--from-cache requires --inscode, not --search")
             return {"matches": await client.search(args.search)}
         store = HistoryStore(args.database)
         reports = []
         today = datetime.now(TEHRAN).date()
         for code in dict.fromkeys(args.inscode):
-            price_payload, client_payload = await client.download(code)
-            # Preserve received public payloads even if the schema requires diagnosis.
-            save_response(args.raw_dir, code, "prices", price_payload)
-            save_response(args.raw_dir, code, "clients", client_payload)
-            prices = [row for row in parse_prices(price_payload, code) if args.start <= date.fromisoformat(row.trading_date) <= args.end and date.fromisoformat(row.trading_date) < today]
-            clients = [row for row in parse_clients(client_payload, code) if args.start <= date.fromisoformat(row.trading_date) <= args.end and date.fromisoformat(row.trading_date) < today]
+            fetched_at = None
+            if from_cache:
+                price_payload, client_payload, fetched_at = cached_responses(args.raw_dir, code)
+            else:
+                price_payload, client_payload = await client.download(code)
+                # Preserve received public payloads even if the schema requires diagnosis.
+                save_response(args.raw_dir, code, "prices", price_payload)
+                save_response(args.raw_dir, code, "clients", client_payload)
+            end = min(args.end, today - timedelta(days=1))
+            prices = parse_prices(price_payload, code, start=args.start, end=end)
+            clients = parse_clients(client_payload, code, start=args.start, end=end)
             if not prices:
                 raise HistoryError(f"No completed price sessions in requested range for {code}")
-            store.save(prices, clients)
+            store.save(prices, clients, fetched_at=fetched_at)
             pdates, cdates = {p.trading_date for p in prices}, {c.trading_date for c in clients}
             reports.append({"inscode": code, "price_days": len(prices), "client_days": len(clients),
                             "matched_days": len(pdates & cdates), "price_days_missing_clients": sorted(pdates - cdates),
                             "coverage": "no_overlap" if not pdates & cdates else ("partial" if pdates - cdates else "matched_available_price_days"),
                             "oldest": prices[0].trading_date, "newest": prices[-1].trading_date})
-            await asyncio.sleep(.5)
+            if not from_cache:
+                await asyncio.sleep(.5)
         return {"database": str(args.database.resolve()), "source": "tsetmc_daily_api",
-                "prices": "unadjusted_rials", "today_excluded": True, "instruments": reports}
+                "prices": "unadjusted_rials", "today_excluded": True,
+                "from_local_cache": from_cache, "instruments": reports}
     finally:
-        await client.close()
+        if client:
+            await client.close()
         if store:
             store.close()
 
@@ -307,14 +361,17 @@ def main():
     group.add_argument("--search", help="Find an instrument by Persian symbol")
     group.add_argument("--inscode", nargs="+", help="One or more reviewed instrument codes")
     parser.add_argument("--ack-local", action="store_true")
+    parser.add_argument("--from-cache", action="store_true", help="Offline import of previously saved API response pair")
     today = datetime.now(TEHRAN).date()
     parser.add_argument("--start", type=date.fromisoformat, default=today - timedelta(days=365))
     parser.add_argument("--end", type=date.fromisoformat, default=today - timedelta(days=1))
     parser.add_argument("--database", type=Path, default=ROOT / "data" / "history.sqlite3")
     parser.add_argument("--raw-dir", type=Path, default=ROOT / "data" / "history_raw")
     args = parser.parse_args()
-    if not args.ack_local:
+    if not args.ack_local and not args.from_cache:
         parser.error("History API requests run on your local machine only; pass --ack-local")
+    if args.from_cache and args.search:
+        parser.error("--from-cache requires --inscode")
     if args.start > args.end or (args.inscode and any(not code.isdigit() for code in args.inscode)):
         parser.error("Invalid date range or instrument code")
     try:

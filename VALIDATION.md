@@ -1,5 +1,24 @@
 # Validation record
 
+## Reference-close and cached-import correction
+
+**160 tests passed** on Python 3.12/Linux. Both user-supplied local API price
+captures were parsed without network requests: each contained 4,672 rows,
+including 437 price rows from 2025-01-01 through 2026-11-01. All 285 apparent
+price-range conflicts were `pClosing` reference closes outside the actual traded
+range, inside the previous-reference/traded-price envelope. No conflicting
+rows fell in the requested window. Full parsing and pre-validation date
+filtering now pass on both captures; their saved payload checksums also match.
+The private uploaded capture files are not included in this repository.
+
+Regression tests cover valid reference closes above/below today's traded range,
+impossible prices still rejected with instrument/date context, date filtering,
+offline cached-response import without constructing an HTTP client, checksum
+and response-pair checks, and daily study v2 exits using last trades rather than
+the non-executable reference close. The daily synthetic CLI also completed.
+Actual client-type history has not yet been supplied/validated for this symbol;
+matching both feeds and the real daily study remain local-machine checks.
+
 ## History and replay update
 
 Validated on Python 3.12/Linux: **148 tests passed**, and `pip check` reported

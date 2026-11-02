@@ -38,7 +38,7 @@ def study(prices, clients, settings, *, holding_sessions=5, buy_cost_bps=0,
         raise ValueError("Duplicate history dates")
     prices = sorted(prices, key=lambda p: p.trading_date)
     # Horizon counts sessions with observed trading in this instrument, not calendar days.
-    prices = [p for p in prices if p.volume > 0 and p.trade_count > 0 and p.open_price > 0 and p.close_price > 0]
+    prices = [p for p in prices if p.volume > 0 and p.trade_count > 0 and p.open_price > 0 and p.close_price > 0 and p.last_price > 0]
     by_date = {c.trading_date: c for c in clients}
     signals, trades, skipped = [], [], []
     exclusions = Counter()
@@ -103,13 +103,14 @@ def study(prices, clients, settings, *, holding_sessions=5, buy_cost_bps=0,
             continue
         entry, exit_row = prices[entry_index], prices[exit_index]
         paid = entry.open_price * (1 + slippage_bps / 10000) * (1 + buy_cost_bps / 10000)
-        received = exit_row.close_price * (1 - slippage_bps / 10000) * (1 - sell_cost_bps / 10000)
+        received = exit_row.last_price * (1 - slippage_bps / 10000) * (1 - sell_cost_bps / 10000)
         trades.append({**signal, "entry_date": entry.trading_date, "exit_date": exit_row.trading_date,
-                       "entry_open_rials": entry.open_price, "exit_close_rials": exit_row.close_price,
-                       "gross_return_percent": (exit_row.close_price / entry.open_price - 1) * 100,
+                       "entry_open_rials": entry.open_price, "exit_last_rials": exit_row.last_price,
+                       "exit_reference_close_rials": exit_row.close_price,
+                       "gross_return_percent": (exit_row.last_price / entry.open_price - 1) * 100,
                        "net_return_percent": (received / paid - 1) * 100})
     returns = [t["net_return_percent"] for t in trades]
-    return {"study": "daily_independent_event_returns_v1_NOT_intraday_strategy",
+    return {"study": "daily_independent_event_returns_v2_NOT_intraday_strategy",
             "inscode": prices[0].inscode if prices else None, "observed_traded_sessions": len(prices),
             "signals": len(signals), "evaluated": len(trades), "skipped_count": len(skipped),
             "excluded_days": dict(exclusions), "holding_traded_sessions": holding_sessions,
@@ -118,12 +119,13 @@ def study(prices, clients, settings, *, holding_sessions=5, buy_cost_bps=0,
             "win_rate_percent": sum(r > 0 for r in returns) / len(returns) * 100 if returns else None,
             "rules": {"buyer_power_min": settings.buyer_power_min, "per_capita_min_tomans": settings.per_capita_min,
                       "volume_ratio_min": settings.volume_ratio_min, "volume_basis": f"prior_{lookback}_traded_sessions_excluding_signal_day",
-                      "entry": "next_observed_traded_session_open", "exit": "Nth_traded_session_close",
+                      "entry": "next_observed_traded_session_open", "exit": "Nth_traded_session_last_trade",
                       "net_real_inflow": "positive", "action_tolerance": action_tolerance,
                       "max_calendar_gap_days": max_calendar_gap_days},
             "limitations": ["Daily strategy: no sector ranking, base volume, 5/10m momentum or queue history.",
                             "Unadjusted prices: reference breaks crossing an event are excluded, not adjusted.",
-                            "Daily open/close are hypothetical fills; queues/liquidity are not simulated.",
+                            "Daily first/last trades are hypothetical fills; queues/liquidity are not simulated.",
+                            "pClosing is a TSE reference price, not used as an executable exit price.",
                             "Independent events can overlap; not portfolio return or drawdown.",
                             "Historical data may have later corrections; no point-in-time availability guarantee.",
                             "Manually chosen symbols can introduce selection/survivorship bias.",
