@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 from bisect import bisect_right, bisect_left
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -108,7 +109,9 @@ def from_database(path, **kwargs):
     path = Path(path).resolve()
     if not path.is_file():
         raise ValueError("Database does not exist; record market snapshots first")
-    with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as connection:
+    # sqlite3.Connection's context manager ends a transaction but does NOT
+    # close the connection. Explicit closing also releases Windows file locks.
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
         connection.row_factory = sqlite3.Row
         connection.execute("BEGIN")
         signals = [dict(row) for row in connection.execute("SELECT * FROM buy_signals ORDER BY timestamp,id")]

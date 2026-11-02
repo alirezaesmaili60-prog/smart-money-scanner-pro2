@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import sqlite3
 import pytest
 from backtest import evaluate, synthetic_database, from_database
 
@@ -46,3 +47,29 @@ def test_full_synthetic_study_and_missing_db(tmp_path):
     assert result["signals"] > 0 and result["evaluated"] > 0
     with pytest.raises(ValueError):
         from_database(tmp_path/'missing.db')
+
+
+@pytest.mark.parametrize("broken_schema", [False, True])
+def test_database_connection_closed_on_success_and_error(tmp_path, monkeypatch, broken_schema):
+    path = tmp_path / "closing.db"
+    if broken_schema:
+        path.touch()
+    else:
+        synthetic_database(path)
+    original_connect = sqlite3.connect
+    connections = []
+
+    def capture(*args, **kwargs):
+        connection = original_connect(*args, **kwargs)
+        connections.append(connection)
+        return connection
+
+    monkeypatch.setattr("backtest.sqlite3.connect", capture)
+    if broken_schema:
+        with pytest.raises(sqlite3.OperationalError):
+            from_database(path)
+    else:
+        assert from_database(path)["evaluated"] > 0
+    assert len(connections) == 1
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        connections[0].execute("SELECT 1")
