@@ -13,3 +13,5 @@ htmlcov/
 .runtime/
 *.log
 metadata.local.json
+
+backtest_report*.json
