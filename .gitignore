@@ -21,3 +21,5 @@ data/
 *.sqlite3-shm
 *.sqlite3-wal
 *.manifest.json
+batch_report*.json
+batch_demo_report*.json

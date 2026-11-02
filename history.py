@@ -28,6 +28,13 @@ class HistoryError(ValueError):
     pass
 
 
+class HistoryCooldown(HistoryError):
+    """A global stop signal for batch callers sharing the same official host."""
+    def __init__(self, seconds):
+        self.seconds = seconds
+        super().__init__(f"TSETMC requested a cooldown of {seconds:.0f}s; retry later")
+
+
 def numeric(row, key, *, integer=False):
     value = row.get(key)
     if isinstance(value, bool) or value is None:
@@ -206,10 +213,12 @@ class HistoryClient:
                     if math.isfinite(wait):
                         delay = max(delay, wait)
                 if delay > 30:
-                    raise HistoryError(f"TSETMC requested a cooldown of {delay:.0f}s; retry later")
+                    raise HistoryCooldown(delay)
                 if attempt + 1 < self.settings.retry_attempts:
                     await asyncio.sleep(delay)
                     continue
+                if response.status_code == 429:
+                    raise HistoryCooldown(delay)
             if response.status_code != 200:
                 raise HistoryError(f"Official API HTTP {response.status_code}; check local access/endpoint")
             try:

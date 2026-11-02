@@ -16,7 +16,18 @@ from history import DailyClients, DailyPrice, HistoryStore
 
 def study(prices, clients, settings, *, holding_sessions=5, buy_cost_bps=0,
           sell_cost_bps=0, slippage_bps=0, lookback=30, action_tolerance=.001,
-          max_calendar_gap_days=7):
+          max_calendar_gap_days=7, signal_start=None, signal_end=None, evaluation_end=None):
+    for value in (signal_start, signal_end, evaluation_end):
+        if value is not None and not isinstance(value, date):
+            raise ValueError("Study boundaries must be dates")
+    if signal_start and signal_end and signal_start > signal_end:
+        raise ValueError("Signal start must not exceed end")
+    if signal_end and evaluation_end and evaluation_end < signal_end:
+        raise ValueError("Evaluation boundary must cover the signal window")
+    # Keep earlier sessions as warmup; never read prices after the evaluation
+    # boundary to fill trades from a separate test period.
+    prices = [p for p in prices if evaluation_end is None or date.fromisoformat(p.trading_date) <= evaluation_end]
+    clients = [c for c in clients if evaluation_end is None or date.fromisoformat(c.trading_date) <= evaluation_end]
     if not isinstance(holding_sessions, int) or isinstance(holding_sessions, bool) or holding_sessions < 1:
         raise ValueError("holding_sessions must be a positive integer")
     if (not isinstance(lookback, int) or isinstance(lookback, bool) or lookback < 1
@@ -43,7 +54,13 @@ def study(prices, clients, settings, *, holding_sessions=5, buy_cost_bps=0,
     by_date = {c.trading_date: c for c in clients}
     signals, trades, skipped = [], [], []
     exclusions = Counter()
+    passes = Counter({key: 0 for key in ("buyer_power", "per_capita_buy", "volume_ratio", "positive_inflow", "all")})
+    eligible_days = period_days = 0
     for i, price in enumerate(prices):
+        day = date.fromisoformat(price.trading_date)
+        if (signal_start and day < signal_start) or (signal_end and day > signal_end):
+            continue
+        period_days += 1
         if i < lookback:
             exclusions["insufficient_prior_sessions"] += 1
             continue
@@ -76,8 +93,14 @@ def study(prices, clients, settings, *, holding_sessions=5, buy_cost_bps=0,
         per_capita = client.real_buy_volume * price.last_price / client.real_buy_count / 10
         ratio = price.volume / mean_volume
         net = (client.real_buy_volume - client.real_sell_volume) * price.last_price / 10
-        if not (power >= settings.buyer_power_min and per_capita >= settings.per_capita_min
-                and ratio >= settings.volume_ratio_min and net > 0):
+        eligible_days += 1
+        conditions = {"buyer_power": power >= settings.buyer_power_min,
+                      "per_capita_buy": per_capita >= settings.per_capita_min,
+                      "volume_ratio": ratio >= settings.volume_ratio_min, "positive_inflow": net > 0}
+        for key, passed in conditions.items():
+            passes[key] += int(passed)
+        passes["all"] += int(all(conditions.values()))
+        if not all(conditions.values()):
             exclusions["daily_thresholds_not_met"] += 1
             continue
         signal = {"inscode": price.inscode, "date": price.trading_date, "buyer_power": power,
@@ -115,6 +138,11 @@ def study(prices, clients, settings, *, holding_sessions=5, buy_cost_bps=0,
             "inscode": prices[0].inscode if prices else None, "observed_traded_sessions": len(prices),
             "input_price_rows": input_rows, "non_traded_price_rows_excluded": input_rows-len(prices),
             "matched_traded_client_days": sum(p.trading_date in by_date for p in prices),
+            "signal_period_traded_sessions": period_days, "eligible_days_checked": eligible_days,
+            "threshold_pass_days": dict(passes),
+            "signal_start": signal_start.isoformat() if signal_start else None,
+            "signal_end": signal_end.isoformat() if signal_end else None,
+            "evaluation_end": evaluation_end.isoformat() if evaluation_end else None,
             "signals": len(signals), "evaluated": len(trades), "skipped_count": len(skipped),
             "excluded_days": dict(exclusions), "holding_traded_sessions": holding_sessions,
             "buy_cost_bps": buy_cost_bps, "sell_cost_bps": sell_cost_bps, "slippage_bps_per_side": slippage_bps,
@@ -166,6 +194,9 @@ def main():
     parser.add_argument("--sell-cost-bps", type=float, default=0)
     parser.add_argument("--slippage-bps", type=float, default=0)
     parser.add_argument("--output", type=Path, default=Path("daily_report.json"))
+    parser.add_argument("--signal-start", type=date.fromisoformat)
+    parser.add_argument("--signal-end", type=date.fromisoformat)
+    parser.add_argument("--evaluation-end", type=date.fromisoformat)
     args = parser.parse_args()
     try:
         with tempfile.TemporaryDirectory() as temporary:
@@ -180,7 +211,8 @@ def main():
                 store.close()  # Release SQLite handles before Windows temp cleanup.
             report = study(prices, clients, Settings.from_env(), holding_sessions=args.holding_sessions,
                            buy_cost_bps=args.buy_cost_bps, sell_cost_bps=args.sell_cost_bps,
-                           slippage_bps=args.slippage_bps)
+                           slippage_bps=args.slippage_bps, signal_start=args.signal_start,
+                           signal_end=args.signal_end, evaluation_end=args.evaluation_end)
         report["source"] = sources
         args.output.write_text(json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2), encoding="utf-8")
         print(json.dumps({key: value for key, value in report.items() if key not in {"trades", "skipped", "limitations"}}, indent=2))

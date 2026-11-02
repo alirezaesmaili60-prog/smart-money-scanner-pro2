@@ -1,5 +1,29 @@
 # Validation record
 
+## Frozen multi-symbol comparison update
+
+**191 tests passed** on Python 3.12/Linux; `pip check` found no broken
+requirements. A complete eight-symbol synthetic HTTP integration exercised
+seven exact instrument searches, sixteen history requests, validated local
+SQLite ingestion, two bounded retrospective comparisons, and an identical
+offline cache repeat. This used MockTransport, not live market requests.
+
+Tests verify disjoint signal windows, earlier-data warmup, censoring holding
+periods at the split, no effect from later prices on earlier-window results,
+per-threshold diagnostics, protocol/cost/code fingerprint checks, exact-match
+resolution, explicit partial failures, host-wide cooldown propagation, and
+correct event-weighted versus equal-symbol descriptive averages. The demo
+evaluated 24 synthetic events in each historical window; the planned future
+period remained `not_started` with no return estimate.
+
+A separate offline check used only the user's existing Folad response files:
+the result was correctly `partial` with seven unavailable symbols. No data for
+the other seven symbols was acquired or invented in the cloud. Historical
+windows are retrospective and partly previously inspected; this update does
+not claim a genuine unseen OOS result, prospective performance, or strategy
+profitability. All live acquisition and final Windows validation remain on the
+user's local machine. User response files/databases/reports are not published.
+
 ## Actual daily client-type response compatibility
 
 **176 tests passed** on Python 3.12/Linux. Both uploaded client captures contain
