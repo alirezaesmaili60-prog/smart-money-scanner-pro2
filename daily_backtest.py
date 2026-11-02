@@ -37,6 +37,7 @@ def study(prices, clients, settings, *, holding_sessions=5, buy_cost_bps=0,
     if len({p.trading_date for p in prices}) != len(prices) or len({c.trading_date for c in clients}) != len(clients):
         raise ValueError("Duplicate history dates")
     prices = sorted(prices, key=lambda p: p.trading_date)
+    input_rows = len(prices)
     # Horizon counts sessions with observed trading in this instrument, not calendar days.
     prices = [p for p in prices if p.volume > 0 and p.trade_count > 0 and p.open_price > 0 and p.close_price > 0 and p.last_price > 0]
     by_date = {c.trading_date: c for c in clients}
@@ -112,6 +113,8 @@ def study(prices, clients, settings, *, holding_sessions=5, buy_cost_bps=0,
     returns = [t["net_return_percent"] for t in trades]
     return {"study": "daily_independent_event_returns_v2_NOT_intraday_strategy",
             "inscode": prices[0].inscode if prices else None, "observed_traded_sessions": len(prices),
+            "input_price_rows": input_rows, "non_traded_price_rows_excluded": input_rows-len(prices),
+            "matched_traded_client_days": sum(p.trading_date in by_date for p in prices),
             "signals": len(signals), "evaluated": len(trades), "skipped_count": len(skipped),
             "excluded_days": dict(exclusions), "holding_traded_sessions": holding_sessions,
             "buy_cost_bps": buy_cost_bps, "sell_cost_bps": sell_cost_bps, "slippage_bps_per_side": slippage_bps,

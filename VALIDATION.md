@@ -1,5 +1,24 @@
 # Validation record
 
+## Actual daily client-type response compatibility
+
+**176 tests passed** on Python 3.12/Linux. Both uploaded client captures contain
+3,874 rows and use `buy_I_Count`, `sell_I_Count`, `buy_N_Count`, `sell_N_Count`
+and numeric `recDate`. These fields now parse explicitly; the former count
+aliases remain supported only when non-conflicting. Dates/counts are validated,
+and client row errors carry the instrument and date.
+
+An offline end-to-end CLI run using the uploaded price/client response pairs
+completed twice: 437 price rows, 316 client rows, 315 traded price sessions,
+122 non-trading price rows, and all 315 traded sessions matched to client data.
+The daily v2 study completed with **zero signals** under unchanged defaults:
+30 prior-window warmup sessions, 90 reference-break lookback exclusions, and
+195 sessions failing the daily thresholds. Return/win-rate are null, not zero
+profits. This is not evidence of strategy profitability. Response files and
+generated real-data databases/reports are not published in the repository.
+No TSETMC requests were made from the cloud; Windows execution remains a
+user-local check.
+
 ## Reference-close and cached-import correction
 
 **160 tests passed** on Python 3.12/Linux. Both user-supplied local API price

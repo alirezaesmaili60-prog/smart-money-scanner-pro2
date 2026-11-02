@@ -42,14 +42,26 @@ def numeric(row, key, *, integer=False):
 
 
 def session_date(row):
+    def parse(value):
+        if isinstance(value, bool) or not isinstance(value, (str, int)):
+            raise HistoryError("Invalid session date type")
+        text = str(value).strip()
+        try:
+            if len(text) == 8 and text.isdigit():
+                return date(int(text[:4]), int(text[4:6]), int(text[6:]))
+            if len(text) == 10:
+                return date.fromisoformat(text)
+            return datetime.fromisoformat(text).date()
+        except ValueError as exc:
+            raise HistoryError("Invalid session date") from exc
+
     dates = []
     if row.get("dEven") is not None:
-        digits = str(row["dEven"])
-        if len(digits) != 8 or not digits.isdigit():
+        if len(str(row["dEven"])) != 8 or not str(row["dEven"]).isdigit():
             raise HistoryError("Invalid dEven date")
-        dates.append(date(int(digits[:4]), int(digits[4:6]), int(digits[6:])))
+        dates.append(parse(row["dEven"]))
     if row.get("recDate") is not None:
-        dates.append(date.fromisoformat(str(row["recDate"])[:10]))
+        dates.append(parse(row["recDate"]))
     if not dates or len(set(dates)) != 1:
         raise HistoryError("Missing or contradictory session date")
     return dates[0].isoformat()
@@ -134,13 +146,27 @@ def parse_prices(payload, inscode, *, start=None, end=None):
 
 
 def parse_clients(payload, inscode, *, start=None, end=None):
+    def count(row, canonical, legacy):
+        # Actual daily-history API uses buy_I_Count etc. Earlier synthetic
+        # contracts used buy_CountI. Accept both explicitly, reject conflicts.
+        names = [name for name in (canonical, legacy) if name in row]
+        if not names:
+            raise HistoryError(f"Missing numeric field {canonical}")
+        values = [numeric(row, name, integer=True) for name in names]
+        if len(set(values)) != 1:
+            raise HistoryError(f"Conflicting count fields {canonical}/{legacy}")
+        return values[0]
+
     result = []
     for day, row in _rows(payload, "clientType", inscode, start=start, end=end):
-        result.append(DailyClients(inscode, day, numeric(row, "buy_I_Volume"),
-                                   numeric(row, "sell_I_Volume"), numeric(row, "buy_CountI", integer=True),
-                                   numeric(row, "sell_CountI", integer=True), numeric(row, "buy_N_Volume"),
-                                   numeric(row, "sell_N_Volume"), numeric(row, "buy_CountN", integer=True),
-                                   numeric(row, "sell_CountN", integer=True)))
+        try:
+            result.append(DailyClients(inscode, day, numeric(row, "buy_I_Volume"),
+                                       numeric(row, "sell_I_Volume"), count(row, "buy_I_Count", "buy_CountI"),
+                                       count(row, "sell_I_Count", "sell_CountI"), numeric(row, "buy_N_Volume"),
+                                       numeric(row, "sell_N_Volume"), count(row, "buy_N_Count", "buy_CountN"),
+                                       count(row, "sell_N_Count", "sell_CountN")))
+        except HistoryError as exc:
+            raise HistoryError(f"{inscode} {day}: {exc}") from exc
     return sorted(result, key=lambda item: item.trading_date)
 
 
@@ -339,9 +365,14 @@ async def download_history(args, settings):
                 raise HistoryError(f"No completed price sessions in requested range for {code}")
             store.save(prices, clients, fetched_at=fetched_at)
             pdates, cdates = {p.trading_date for p in prices}, {c.trading_date for c in clients}
+            traded_dates = {p.trading_date for p in prices if p.volume > 0 and p.trade_count > 0}
             reports.append({"inscode": code, "price_days": len(prices), "client_days": len(clients),
                             "matched_days": len(pdates & cdates), "price_days_missing_clients": sorted(pdates - cdates),
-                            "coverage": "no_overlap" if not pdates & cdates else ("partial" if pdates - cdates else "matched_available_price_days"),
+                            "traded_price_days": len(traded_dates), "non_trading_price_rows": len(pdates - traded_dates),
+                            "matched_traded_days": len(traded_dates & cdates),
+                            "traded_days_missing_clients": sorted(traded_dates - cdates),
+                            "coverage": ("no_traded_sessions" if not traded_dates else "no_overlap" if not traded_dates & cdates
+                                         else "partial" if traded_dates - cdates else "matched_traded_price_days"),
                             "oldest": prices[0].trading_date, "newest": prices[-1].trading_date})
             if not from_cache:
                 await asyncio.sleep(.5)

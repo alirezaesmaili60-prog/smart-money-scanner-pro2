@@ -245,3 +245,66 @@ def test_cache_rejects_mismatched_acquisition_times(tmp_path):
     clients_file.write_text(json.dumps(document),encoding="utf-8")
     with pytest.raises(HistoryError,match="matching acquisition"):
         cached_responses(tmp_path,"123")
+
+
+def official_client_payload():
+    data=client_payload()
+    row=data["clientType"][0]
+    row["recDate"]=20250104
+    for old,new in [("buy_CountI","buy_I_Count"),("sell_CountI","sell_I_Count"),
+                    ("buy_CountN","buy_N_Count"),("sell_CountN","sell_N_Count")]:
+        row[new]=row.pop(old)
+    row["buy_I_Count"]=10.0  # Integral JSON float is valid in actual responses.
+    return data
+
+
+def test_official_api_count_keys_and_numeric_recdate():
+    parsed=parse_clients(official_client_payload(),"123")[0]
+    assert parsed.trading_date=="2025-01-04"
+    assert (parsed.real_buy_count,parsed.real_sell_count)==(10,20)
+    assert (parsed.institutional_buy_count,parsed.institutional_sell_count)==(2,3)
+
+
+@pytest.mark.parametrize("changes", [{"buy_I_Count":None},{"buy_I_Count":True},{"buy_I_Count":1.5},
+                                     {"sell_N_Count":-1},{"buy_CountI":11}])
+def test_official_counts_fail_closed_with_context(changes):
+    data=official_client_payload()
+    data["clientType"][0].update(changes)
+    with pytest.raises(HistoryError,match="123 2025-01-04"):
+        parse_clients(data,"123")
+
+
+def test_matching_legacy_and_official_counts_are_accepted():
+    data=official_client_payload()
+    data["clientType"][0]["buy_CountI"]=10
+    assert parse_clients(data,"123")[0].real_buy_count==10
+
+
+@pytest.mark.parametrize("value", [20250104,"20250104","2025-01-04","2025-01-04T00:00:00"])
+def test_recdate_supported_calendar_formats(value):
+    assert session_date({"recDate":value})=="2025-01-04"
+
+
+@pytest.mark.parametrize("value", [True,20250104.0,20250230,"2025-01-04garbage"])
+def test_recdate_invalid_formats_not_truncated_or_coerced(value):
+    with pytest.raises(ValueError):
+        session_date({"recDate":value})
+
+
+def test_official_cache_import_covers_only_traded_days(tmp_path,monkeypatch):
+    raw=tmp_path/"raw"
+    prices=price_payload()
+    prices["closingPriceDaily"].append(dict(prices["closingPriceDaily"][0],dEven=20250105,qTotTran5J=0,zTotTran=0))
+    save_response(raw,"123","prices",prices)
+    save_response(raw,"123","clients",official_client_payload())
+    def forbidden(*a,**kw):
+        pytest.fail("Cache import attempted to construct HTTP client")
+    monkeypatch.setattr("history.HistoryClient",forbidden)
+    args=SimpleNamespace(search=None,inscode=["123"],start=date(2025,1,1),end=date(2025,2,1),
+                         raw_dir=raw,database=tmp_path/"official.sqlite3",from_cache=True)
+    report=asyncio.run(download_history(args,Settings()))["instruments"][0]
+    assert report["price_days"]==2 and report["client_days"]==1
+    assert report["traded_price_days"]==report["matched_traded_days"]==1
+    assert report["traded_days_missing_clients"]==[]
+    assert report["non_trading_price_rows"]==1
+    assert report["coverage"]=="matched_traded_price_days"
