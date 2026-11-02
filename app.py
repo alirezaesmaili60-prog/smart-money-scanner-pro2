@@ -1,0 +1,200 @@
+"""Local engine entry point. The Streamlit UI never starts a polling loop."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+import json
+import logging
+import os
+from pathlib import Path
+import signal
+import sys
+import time
+
+from filelock import FileLock, Timeout
+
+from alert import TelegramDispatcher
+from analyzer import Analyzer
+from config import ROOT, Settings
+from database import Database
+from demo import demo_snapshot
+from enrichment import OfficialEnricher
+from fetcher import TSEFetcher
+
+log = logging.getLogger("tse_engine")
+UTC = timezone.utc
+
+
+def write_status(path: Path, state: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(f".{os.getpid()}.tmp")
+    temporary.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(path)
+
+
+def load_metadata(path: Path | None) -> dict:
+    """Optional, reviewed static classification, never a fabricated live status."""
+    if path is None:
+        return {}
+    content = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(content, dict):
+        raise ValueError("Metadata must be a JSON object keyed by inscode")
+    for key, entry in content.items():
+        if not isinstance(key, str) or not isinstance(entry, dict):
+            raise ValueError("Invalid instrument metadata")
+        if set(entry) - {"instrument_type", "sector_name"} or any(not isinstance(v, str) for v in entry.values()):
+            raise ValueError("Metadata permits only instrument_type and sector_name strings")
+    return content
+
+
+async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = None,
+                     stop: asyncio.Event | None = None) -> dict:
+    """Run until shutdown or a finite cycle budget; no remote access in demo."""
+    stop = stop or asyncio.Event()
+    lock = FileLock(str(settings.database_path) + ".engine.lock")
+    settings.database_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock.acquire(timeout=0):
+        db = Database(settings)
+        fetcher = None
+        dispatcher = None
+        enricher = None
+        state = {"state": "starting", "source": "demo" if demo else "live",
+                 "database_path": str(settings.database_path.resolve()), "last_success": None,
+                 "last_snapshot": None, "last_poll": None, "warming_up": True,
+                 "error": None, "signals": 0}
+        try:
+            metadata = load_metadata(settings.metadata_path)
+            analyzer = Analyzer(settings)
+            # Demo cannot send Telegram messages even if credentials are configured.
+            alert_settings = replace(settings, telegram_token="", telegram_chat_id="", telegram_proxy=None) if demo else settings
+            dispatcher = TelegramDispatcher(alert_settings, db)
+            await dispatcher.start()
+            if demo:
+                origin = datetime.now(UTC)
+                # Historical synthetic replay seeds windows without writing fictitious
+                # history into the database or waiting ten real minutes.
+                for tick in range(21):
+                    at = origin - timedelta(seconds=(21 - tick) * 30)
+                    analyzer.analyze(demo_snapshot(at, tick), now=at)
+            else:
+                fetcher = TSEFetcher(settings)
+                if settings.enrichment_enabled:
+                    enricher = OfficialEnricher(settings)
+            count = 0
+            cleaned_day = None
+            write_status(settings.status_path, state)
+            while not stop.is_set() and (cycles is None or count < cycles):
+                started = time.monotonic()
+                now = datetime.now(UTC)
+                state["last_poll"] = now.isoformat()
+                in_session = demo or settings.in_trading_session(now)
+                try:
+                    if not in_session:
+                        state.update(state="outside_hours", error=None)
+                    else:
+                        snapshot = demo_snapshot(now, 21 + count) if demo else await fetcher.fetch()
+                        if metadata and not demo:
+                            snapshot = replace(snapshot, stocks=[replace(stock, **metadata.get(stock.inscode, {})) for stock in snapshot.stocks])
+                        if enricher:
+                            snapshot = await enricher.enrich(snapshot)
+                            state["enrichment_errors"] = enricher.error_count
+                        state["matched_stocks"] = len(snapshot.stocks)
+                        state["classified_stocks"] = sum(s.instrument_type in {"equity", "stock", "common_stock"} for s in snapshot.stocks)
+                        state["verified_active_stocks"] = sum((s.trading_status or "").lower() in {"a", "active", "trading"} for s in snapshot.stocks)
+                        result = analyzer.analyze(snapshot)
+                        # A slow acquisition can cross the configured close boundary.
+                        if not demo and not settings.in_trading_session(datetime.now(UTC)):
+                            for metric in result.stocks:
+                                metric.eligible = False
+                                metric.reason += ";outside_trading_session"
+                        created = db.persist(result)
+                        for candidate in created:
+                            dispatcher.enqueue(candidate)
+                        state.update(state="running", last_success=datetime.now(UTC).isoformat(),
+                                     last_snapshot=snapshot.timestamp.isoformat(),
+                                     warming_up=result.warming_up, error=None,
+                                     signals=state["signals"] + len(created))
+                        log.info("%s: %d stocks, %d sectors, %d new candidates",
+                                 state["source"], len(result.stocks), len(result.sectors), len(created))
+                    day = now.date()
+                    if day != cleaned_day:
+                        db.cleanup(now)
+                        cleaned_day = day
+                except Exception as exc:
+                    # Arbitrary network exception messages can contain URLs/secrets.
+                    # Type is diagnostic; fixed public fetch errors are safe to expose.
+                    from fetcher import FetchError
+                    detail = str(exc) if isinstance(exc, FetchError) else type(exc).__name__
+                    state.update(state="error", error=detail)
+                    log.error("Polling cycle failed: %s", detail)
+                write_status(settings.status_path, state)
+                count += 1
+                if cycles is not None and count >= cycles:
+                    break
+                interval = settings.poll_interval_seconds if in_session else settings.outside_hours_interval_seconds
+                try:
+                    await asyncio.wait_for(stop.wait(), timeout=max(0.001, interval - (time.monotonic() - started)))
+                except asyncio.TimeoutError:
+                    pass
+        finally:
+            if fetcher:
+                await fetcher.close()
+            if enricher:
+                await enricher.close()
+            if dispatcher:
+                await dispatcher.close()
+            db.close()
+            state["state"] = "stopped" if state["state"] != "error" else "error"
+            write_status(settings.status_path, state)
+        return state
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--demo", action="store_true", help="Synthetic offline market (default)")
+    mode.add_argument("--live", action="store_true", help="Direct TSETMC polling on your LOCAL machine only")
+    parser.add_argument("--ack-local", action="store_true", help="Confirm --live is running on your own local machine")
+    parser.add_argument("--cycles", type=int, help="Stop after N cycles")
+    parser.add_argument("--interval", type=float, help="Polling interval in seconds")
+    args = parser.parse_args(argv)
+    if args.live and not args.ack_local:
+        parser.error("--live requires --ack-local; never run live polling on a cloud worker")
+    if args.cycles is not None and args.cycles <= 0:
+        parser.error("--cycles must be positive")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+    try:
+        settings = Settings.from_env()
+        if not args.live and "TSE_DATABASE_PATH" not in os.environ:
+            settings = replace(settings, database_path=ROOT / "tse_smart_money_demo.db")
+        if args.interval is not None:
+            settings = replace(settings, poll_interval_seconds=args.interval)
+
+        async def launch():
+            stop = asyncio.Event()
+            loop = asyncio.get_running_loop()
+            for event in (signal.SIGINT, signal.SIGTERM):
+                try:
+                    loop.add_signal_handler(event, stop.set)
+                except NotImplementedError:  # Windows default event loop
+                    pass
+            return await run_engine(settings, demo=not args.live, cycles=args.cycles, stop=stop)
+
+        result = asyncio.run(launch())
+        return 1 if result["state"] == "error" else 0
+    except Timeout:
+        log.error("Another engine already owns this database")
+        return 2
+    except (ValueError, OSError) as exc:
+        log.error("Local setup failed (%s); check configuration and writable paths", type(exc).__name__)
+        return 2
+    except KeyboardInterrupt:
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

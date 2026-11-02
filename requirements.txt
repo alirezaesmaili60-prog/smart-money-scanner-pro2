@@ -1,0 +1,6 @@
+httpx[socks]==0.28.1
+SQLAlchemy==2.0.36
+streamlit==1.41.1
+filelock==3.16.1
+tzdata==2025.2
+pytest==8.3.4
