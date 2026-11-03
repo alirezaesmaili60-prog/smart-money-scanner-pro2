@@ -64,6 +64,40 @@ class OrderBookRow:
     best_ask_price: float
 
 
+def market_clock_diagnostics(market, clients, received_at, settings):
+    """Classify every source clock before choosing a joined snapshot timestamp.
+
+    An unrelated instrument with an afternoon/future clock must not reject
+    correctly timed instruments. Each included row still meets both age limits.
+    """
+    local = received_at.astimezone(TEHRAN)
+    eligible = {}
+    ages = []
+    fresh = future = stale = matched = 0
+    for code, row in market.items():
+        at = datetime.combine(local.date(), row.source_time, TEHRAN).astimezone(timezone.utc)
+        age = (received_at - at).total_seconds()
+        ages.append((at, age))
+        matched += int(code in clients)
+        if age < -settings.max_source_skew_seconds:
+            future += 1
+        elif age > settings.max_data_age_seconds:
+            stale += 1
+        else:
+            fresh += 1
+            if code in clients:
+                eligible[code] = at
+    latest = max(ages, default=None)
+    summary = {"received_at": received_at.isoformat(), "tehran_at_reception": local.isoformat(),
+               "market_rows": len(market), "matched_rows": matched, "fresh_rows": fresh,
+               "fresh_matched_rows": len(eligible), "stale_rows": stale, "future_rows": future,
+               "max_heven": latest[0].astimezone(TEHRAN).strftime("%H:%M:%S") if latest else None,
+               "max_heven_age_seconds": latest[1] if latest else None,
+               "max_data_age_seconds": settings.max_data_age_seconds,
+               "max_source_skew_seconds": settings.max_source_skew_seconds}
+    return eligible, summary
+
+
 def _body(payload: str) -> str:
     payload = payload.strip().lstrip("\ufeff")
     lower = payload.lower()
@@ -221,6 +255,7 @@ class TSEFetcher:
         self._fingerprint: str | None = None
         self._last_change: datetime | None = None
         self._cooldown_until: dict[str, datetime] = {}
+        self.last_diagnostics: dict = {}
 
     async def close(self) -> None:
         await self._client.aclose()
@@ -271,6 +306,7 @@ class TSEFetcher:
         raise FetchError("TSETMC attempts exhausted")
 
     async def fetch(self) -> MarketSnapshot:
+        self.last_diagnostics = {}
         tasks = [asyncio.create_task(self._get(url)) for url in
                  (self.settings.market_url, self.settings.client_url)]
         try:
@@ -293,21 +329,21 @@ class TSEFetcher:
         elif self._last_change is not None and (market_at - self._last_change).total_seconds() > self.settings.max_data_age_seconds:
             raise StaleDataError("Unchanged market payload exceeded freshness limit")
 
-        # HEven has only a clock. Combine with the local Tehran date; this detects
-        # intraday staleness, but cannot establish the source's trading date.
-        local_date = market_at.astimezone(TEHRAN).date()
-        source_at = max(datetime.combine(local_date, row.source_time, TEHRAN) for row in market.values()).astimezone(timezone.utc)
-        age = (market_at - source_at).total_seconds()
-        if age > self.settings.max_data_age_seconds or age < -self.settings.max_source_skew_seconds:
-            raise StaleDataError("Market HEven clock is stale or ahead of the local clock")
+        # HEven contains no date. These checks are intraday freshness checks,
+        # not proof of the exchange's source trading date.
+        eligible, self.last_diagnostics = market_clock_diagnostics(market, clients, market_at, self.settings)
+        if not eligible:
+            if not self.last_diagnostics["matched_rows"]:
+                raise PayloadError("No matching instruments between market and client data")
+            raise StaleDataError("No fresh matched HEven rows; "
+                                 f"stale={self.last_diagnostics['stale_rows']}, "
+                                 f"future={self.last_diagnostics['future_rows']}, "
+                                 f"Tehran clock={self.last_diagnostics['tehran_at_reception']}")
+        source_at = max(eligible.values())
         stocks = []
         for inscode, row in market.items():
             client = clients.get(inscode)
-            if client is None:
-                continue
-            row_time = datetime.combine(local_date, row.source_time, TEHRAN).astimezone(timezone.utc)
-            row_age = (market_at - row_time).total_seconds()
-            if row_age > self.settings.max_data_age_seconds or row_age < -self.settings.max_source_skew_seconds:
+            if client is None or inscode not in eligible:
                 continue
             best = book.get(inscode)
             stocks.append(StockSnapshot(

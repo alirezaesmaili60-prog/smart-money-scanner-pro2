@@ -1,0 +1,126 @@
+"""Capture one LOCAL diagnostic cycle. No database writes, signals or Telegram."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+from dataclasses import asdict
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+from pathlib import Path
+import platform
+import time
+
+import httpx
+
+from config import Settings, TEHRAN
+from domain import StockSnapshot
+from enrichment import EnrichmentError, parse_instrument_info
+from fetcher import market_clock_diagnostics, parse_client_types, parse_market_watch
+
+
+async def diagnose(settings, *, transport=None, clock=None):
+    clock = clock or (lambda: datetime.now(timezone.utc))
+    report = {"schema_version":1,"purpose":"local_public_TSETMC_response_diagnosis",
+              "captured_at":clock().isoformat(),"tehran_now":clock().astimezone(TEHRAN).isoformat(),
+              "system_timezone_names":list(time.tzname),"system_wall_clock":datetime.now().astimezone().isoformat(),
+              "python_version":platform.python_version(),"system":platform.system(),"responses":{},
+              "limits":{"max_data_age_seconds":settings.max_data_age_seconds,
+                        "max_source_skew_seconds":settings.max_source_skew_seconds},
+              "note":"Public market bodies and selected cache headers only; no environment dump or Telegram credentials."}
+    async with httpx.AsyncClient(trust_env=False,verify=True,transport=transport,timeout=settings.timeout_seconds,
+                               limits=httpx.Limits(max_connections=2,max_keepalive_connections=2),
+                               headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+                                        "Accept":"text/plain, */*;q=0.8","Accept-Language":"fa-IR,fa;q=0.9,en;q=0.5",
+                                        "Connection":"keep-alive"}) as client:
+        async def capture(name,url,headers=None):
+            # A diagnostic performs one attempt per endpoint, with no retry/polling.
+            at = clock()
+            try:
+                response=await client.get(url,follow_redirects=False,headers=headers)
+                at=clock()
+                result={"status_code":response.status_code,"received_at":at.isoformat(),
+                        "headers":{key:response.headers[key] for key in ("Date","Age","Content-Type","Retry-After") if key in response.headers},
+                        "body_sha256":hashlib.sha256(response.content).hexdigest()}
+                # Limit the artifact size. The normal legacy payload is far smaller.
+                if len(response.content)>8*1024*1024:
+                    result["error"]="Response exceeded 8 MiB diagnostic limit"
+                else:
+                    result["body"]=response.text
+                report["responses"][name]=result
+                return response.text if response.status_code==200 and "error" not in result else None,at
+            except httpx.HTTPError as exc:
+                report["responses"][name]={"error":type(exc).__name__,"received_at":at.isoformat()}
+                return None,at
+        (market_text,market_at),(clients_text,clients_at)=await asyncio.gather(
+            capture("market",settings.market_url),capture("clients",settings.client_url))
+        market, clients = {},{}
+        for name,text,parser in (("market",market_text,parse_market_watch),("clients",clients_text,parse_client_types)):
+            if text is not None:
+                try:
+                    parsed=parser(text)
+                    if name=="market":market=parsed
+                    else:clients=parsed
+                except (ValueError,RuntimeError) as exc:
+                    report[name+"_parse_error"]=str(exc)
+        if market:
+            _,summary=market_clock_diagnostics(market,clients,market_at,settings)
+            summary["source_receipt_skew_seconds"]=abs((market_at-clients_at).total_seconds())
+            report["market_clock"]=summary
+        # Use the already reviewed Folad identity when available, otherwise the
+        # first joined instrument. Never execute an order or signal from this data.
+        code = "46348559193224090" if "46348559193224090" in market else next((c for c in market if c in clients),"46348559193224090")
+        row,counts=market.get(code),clients.get(code)
+        stock=StockSnapshot(code,row.symbol if row else "فولاد",row.sector_code if row else "",row.sector_code if row else "",
+                            row.last_price if row else 0,row.previous_close if row else 0,row.total_volume if row else 0,
+                            row.base_volume if row else 0,counts.real_buy_volume if counts else 0,
+                            counts.real_buy_count if counts else 0,counts.real_sell_volume if counts else 0,
+                            counts.real_sell_count if counts else 0)
+        report["instrument_probe"]={"inscode":code,"symbol":stock.symbol}
+        # Respect a rate-limit response across the entire one-shot diagnostic.
+        throttled=any(item.get("status_code")==429 or item.get("headers",{}).get("Retry-After")
+                      for item in report["responses"].values())
+        if throttled:
+            report["instrument_probe"]["validation_error"]="Probe skipped after a rate-limit response"
+        else:
+            text,received_at=await capture("instrument_info",settings.history_api_base.rstrip("/")+"/Instrument/GetInstrumentInfo/"+code,
+                                          headers={"Accept":"application/json","Cache-Control":"no-cache","Pragma":"no-cache"})
+            if text is not None:
+                try:
+                    age=report["responses"]["instrument_info"].get("headers",{}).get("Age")
+                    if age is not None:
+                        try:
+                            age_value=float(age)
+                        except (TypeError,ValueError) as exc:
+                            raise EnrichmentError("Invalid HTTP cache age") from exc
+                        if not math.isfinite(age_value) or age_value<0 or age_value>min(30,settings.enrichment_cache_seconds):
+                            raise EnrichmentError("Official metadata response is cached too long")
+                    metadata=parse_instrument_info(json.loads(text),stock,received_at,settings.max_source_skew_seconds)
+                    report["instrument_probe"]["parsed"]={**asdict(metadata),"state_changed_at":metadata.state_changed_at.isoformat()}
+                except EnrichmentError as exc:
+                    report["instrument_probe"]["validation_error"]=str(exc)
+                except (ValueError,TypeError,KeyError):
+                    report["instrument_probe"]["validation_error"]="Invalid instrument API JSON/schema"
+    return report
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ack-local",action="store_true")
+    parser.add_argument("--output",type=Path,default=Path("live_diagnostic.json"))
+    args=parser.parse_args()
+    if not args.ack_local:
+        parser.error("Run on your own LOCAL machine only, with --ack-local")
+    try:
+        report=asyncio.run(diagnose(Settings.from_env()))
+        args.output.write_text(json.dumps(report,ensure_ascii=False,allow_nan=False,indent=2),encoding="utf-8")
+        print("Diagnostic saved:",args.output.resolve())
+        return 0
+    except Exception as exc:
+        print("Diagnostic failed:",type(exc).__name__)
+        return 2
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

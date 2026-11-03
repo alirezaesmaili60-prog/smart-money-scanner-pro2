@@ -1,5 +1,26 @@
 # Validation record
 
+## Live clock filtering and local diagnostics
+
+**201 tests passed** on Python 3.12/Linux. Clock selection now excludes stale or
+future source rows before choosing the newest matched timestamp. Synthetic
+tests show a future-clock instrument cannot reject a fresh matched instrument,
+while all-future/all-stale matched inputs still fail and unmatched fresh rows
+cannot mask stale matches. Freshness tolerances were not widened.
+
+One-shot diagnostic tests exercise public response capture, HTTP cache headers,
+UTC/Tehran clocks, safe schema failures, stopping after rate limits, metadata
+Age limits, and exclusion of Telegram secrets and cookie headers. Diagnostic
+headers mirror the normal transports. Enrichment warnings now disclose safe
+instrument-specific HTTP/schema reasons without request URLs.
+
+No live TSETMC call was made from the cloud. The user's screenshot establishes
+intermittent acquisition and metadata failures, but does not establish whether
+the observed source-time failure is entirely explained by the fixed global
+maximum-clock bug. Actual clock distribution and metadata response compatibility
+remain pending the user's local `live_diagnostic.json` capture. No claim of live
+signal readiness is made by this update.
+
 ## Frozen multi-symbol comparison update
 
 **191 tests passed** on Python 3.12/Linux; `pip check` found no broken

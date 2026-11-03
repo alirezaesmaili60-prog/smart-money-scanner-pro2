@@ -113,6 +113,7 @@ class OfficialEnricher:
         self._attempted_at: dict[str, datetime] = {}
         self.error_count = 0
         self.last_error_count = 0
+        self.last_errors: list[dict] = []
         self._cooldown_until: datetime | None = None
         self._client = httpx.AsyncClient(
             trust_env=False, verify=True, timeout=settings.timeout_seconds,
@@ -196,6 +197,7 @@ class OfficialEnricher:
 
     async def enrich(self, snapshot: MarketSnapshot) -> MarketSnapshot:
         self.last_error_count = 0
+        self.last_errors = []
         if not self.settings.enrichment_enabled or snapshot.source != "live":
             return snapshot
         now = self._clock()
@@ -232,10 +234,19 @@ class OfficialEnricher:
                 self._attempted_at[stock.inscode] = self._clock()
                 try:
                     self._cache[stock.inscode] = await self._request(stock)
-                except (httpx.HTTPError, ValueError, TypeError, OverflowError):
+                except (httpx.HTTPError, ValueError, TypeError, OverflowError) as exc:
                     self.error_count += 1
                     self.last_error_count += 1
-                    LOGGER.warning("Official instrument enrichment failed; classification/status remain unverified")
+                    if isinstance(exc, EnrichmentError):
+                        reason = str(exc)  # Parser errors contain fixed public descriptions only.
+                    elif isinstance(exc, httpx.HTTPStatusError):
+                        reason = f"HTTP {exc.response.status_code}"
+                    elif isinstance(exc, httpx.TransportError):
+                        reason = type(exc).__name__
+                    else:
+                        reason = "Invalid API JSON/schema"
+                    self.last_errors.append({"inscode":stock.inscode,"reason":reason})
+                    LOGGER.warning("Official instrument enrichment failed for %s: %s; remains unverified",stock.inscode,reason)
 
         await asyncio.gather(*(update(stock) for stock in candidates[:self.settings.enrichment_max_per_cycle]))
         now = self._clock()

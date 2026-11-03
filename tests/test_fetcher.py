@@ -220,3 +220,55 @@ def test_long_retry_after_does_not_freeze_engine_or_retry_early():
 
     asyncio.run(run())
     assert calls == ["/market"]
+
+
+def test_future_instrument_does_not_reject_fresh_matching_rows():
+    market="@@"+market_row()+";"+market_row("456","آینده","153000")
+    clients=CLIENTS+"456,4,2,12000,8000,8,1,7000,13000;"
+    def handle(request):
+        return httpx.Response(200,text=clients if request.url.path=="/clients" else market)
+    async def run():
+        fetcher=TSEFetcher(settings(),transport=httpx.MockTransport(handle),clock=lambda:NOW)
+        try:
+            snapshot=await fetcher.fetch()
+            assert [s.inscode for s in snapshot.stocks]==["123"]
+            assert snapshot.timestamp==NOW
+            assert fetcher.last_diagnostics["future_rows"]==1
+            assert fetcher.last_diagnostics["fresh_matched_rows"]==1
+        finally:
+            await fetcher.close()
+    asyncio.run(run())
+
+
+def test_only_future_matching_rows_are_still_rejected():
+    market="@@"+market_row("456","آینده","153000")
+    clients="456,4,2,12000,8000,8,1,7000,13000;"
+    def handle(request):
+        return httpx.Response(200,text=clients if request.url.path=="/clients" else market)
+    async def run():
+        fetcher=TSEFetcher(settings(),transport=httpx.MockTransport(handle),clock=lambda:NOW)
+        try:
+            with pytest.raises(StaleDataError,match="No fresh matched HEven"):
+                await fetcher.fetch()
+            assert fetcher.last_diagnostics["future_rows"]==1
+            assert fetcher.last_diagnostics["fresh_matched_rows"]==0
+        finally:
+            await fetcher.close()
+    asyncio.run(run())
+
+
+def test_fresh_unmatched_rows_cannot_mask_stale_client_matches():
+    market="@@"+market_row()+";"+market_row("456","کهنه","090000")
+    clients="456,4,2,12000,8000,8,1,7000,13000;"
+    def handle(request):
+        return httpx.Response(200,text=clients if request.url.path=="/clients" else market)
+    async def run():
+        fetcher=TSEFetcher(settings(),transport=httpx.MockTransport(handle),clock=lambda:NOW)
+        try:
+            with pytest.raises(StaleDataError):
+                await fetcher.fetch()
+            assert fetcher.last_diagnostics["fresh_rows"]==1
+            assert fetcher.last_diagnostics["fresh_matched_rows"]==0
+        finally:
+            await fetcher.close()
+    asyncio.run(run())

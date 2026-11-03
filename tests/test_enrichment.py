@@ -179,3 +179,33 @@ def test_non_candidate_not_requested_and_proxy_not_inherited(monkeypatch):
             await enricher.close()
 
     asyncio.run(run())
+
+
+def test_enrichment_reports_safe_reason_without_request_url(caplog):
+    def handle(request):
+        return httpx.Response(403)
+    async def run():
+        enricher=OfficialEnricher(settings(),transport=httpx.MockTransport(handle),clock=lambda:NOW)
+        try:
+            result=await enricher.enrich(snapshot())
+            assert result.stocks[0].trading_status is None
+            assert enricher.last_errors==[{"inscode":"123","reason":"HTTP 403"}]
+        finally:
+            await enricher.close()
+    asyncio.run(run())
+    assert "HTTP 403" in caplog.text
+    assert "https://" not in caplog.text
+
+
+def test_enrichment_reports_missing_schema_field_without_inventing_metadata():
+    data=payload()
+    data["instrumentInfo"].pop("yVal")
+    async def run():
+        enricher=OfficialEnricher(settings(),transport=httpx.MockTransport(lambda r:httpx.Response(200,json=data)),clock=lambda:NOW)
+        try:
+            result=await enricher.enrich(snapshot())
+            assert result.stocks[0].instrument_type is None
+            assert enricher.last_errors[0]["reason"]=="Missing numeric instrument classification"
+        finally:
+            await enricher.close()
+    asyncio.run(run())
