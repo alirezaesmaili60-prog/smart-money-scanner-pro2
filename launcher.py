@@ -25,8 +25,11 @@ def port_in_use(port):
     except ConnectionRefusedError:
         return False
     except OSError as exc:
-        if exc.errno==errno.ECONNREFUSED:return False
-        raise RuntimeError("بررسی پورت محلی ممکن نشد؛ مجوز شبکه محلی را بررسی کنید.") from exc
+        # Winsock can expose WSAECONNREFUSED as a plain OSError (10061).
+        if exc.errno in {errno.ECONNREFUSED,10061} or getattr(exc,"winerror",None)==10061:
+            return False
+        code=getattr(exc,"winerror",None) or exc.errno or type(exc).__name__
+        raise RuntimeError(f"بررسی پورت محلی ممکن نشد (کد {code})؛ این پیام را برای بررسی ارسال کنید.") from exc
 
 
 def dashboard_healthy(port):

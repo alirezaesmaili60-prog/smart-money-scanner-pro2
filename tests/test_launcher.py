@@ -1,3 +1,4 @@
+import errno
 from dataclasses import replace
 from pathlib import Path
 
@@ -96,3 +97,20 @@ def test_second_launcher_does_not_touch_first_instance(tmp_path):
         assert second_calls==[]
         assert all(p.poll() is None for _,_,p in calls)
     finally:first.stop();first.poll()
+
+@pytest.mark.parametrize('code', [errno.ECONNREFUSED, 10061])
+def test_free_port_accepts_posix_and_windows_refusal(monkeypatch, code):
+    import launcher
+    def refuse(*args, **kwargs):
+        raise OSError(code, 'Connection refused')
+    monkeypatch.setattr(launcher.socket, 'create_connection', refuse)
+    assert launcher.port_in_use(8501) is False
+
+
+def test_port_check_keeps_windows_permission_error_visible(monkeypatch):
+    import launcher
+    def denied(*args, **kwargs):
+        raise OSError(10013, 'Permission denied')
+    monkeypatch.setattr(launcher.socket, 'create_connection', denied)
+    with pytest.raises(RuntimeError, match='10013'):
+        launcher.port_in_use(8501)
