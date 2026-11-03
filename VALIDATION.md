@@ -1,5 +1,32 @@
 # Validation record
 
+## Correct state routes and Windows clock-service observation
+
+**223 tests passed** on Python 3.12/Linux. The second user-local capture shows
+market/client/info HTTP 200, about 78 seconds of HTTP-Date/local-clock difference,
+and HTTP 404 with an empty body for the former, incorrect
+`Instrument/GetInstrumentState/{code}` route. The user confirmed Windows
+Sync now had not been performed before this capture.
+
+Public client wheel sources were downloaded for inspection only, not installed
+or executed. `tsetmc` 0.70.2, `tsetmc/instruments.py` defines
+`Instrument.closing_price_info` using `ClosingPrice/GetClosingPriceInfo/{code}`
+and `InstrumentOnDate.states` using
+`MarketData/GetInstrumentState/{code}/{YYYYMMDD}`. These route signatures and
+the typed closingPriceInfo.instrumentState object are now used. Metadata
+classification is retained if state validation fails. The dated fallback is
+only used for HTTP 404; a malformed/current halted state never falls back to
+older active history. Tests assert exact namespaces/date arguments and identity.
+
+The diagnostic now optionally reads the Windows time service using
+`w32tm /query /status /verbose`, with a five-second timeout and no resync/time
+mutation. Only selected numeric observations and a source category are exported;
+raw service output, private controller names and process environment are not.
+This is not an independent NTP measurement. The live TSETMC routes have not
+been queried from the cloud. Their actual responses and post-sync clock
+comparison still require a fresh local capture. Source reference:
+https://github.com/5j9/tsetmc (public client version 0.70.2).
+
 ## Captured live info/state separation and share classification
 
 **217 tests passed** on Python 3.12/Linux. The user's local capture returned

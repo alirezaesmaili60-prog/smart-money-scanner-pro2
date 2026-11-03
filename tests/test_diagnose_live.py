@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from config import Settings
-from diagnose_live import diagnose,main
+from diagnose_live import diagnose,main,windows_clock_status
 
 NOW=datetime(2026,11,3,6,30,tzinfo=timezone.utc)
 MARKET="@@"+",".join(["123","IRO1SYNTH0001","نمونه","Synthetic","100000","990","1000","1010",
@@ -87,8 +87,8 @@ def test_diagnostic_captures_separate_state_and_server_clock_comparison():
     def handle(request):
         calls.append(request)
         headers={'Date':'Tue, 03 Nov 2026 06:31:18 GMT'}
-        if 'GetInstrumentState' in request.url.path:
-            return httpx.Response(200,json={'instrumentState':[{'insCode':'123','dEven':20261103,'hEven':90000,'cEtaval':'A'}]},headers=headers)
+        if 'GetClosingPriceInfo' in request.url.path:
+            return httpx.Response(200,json={'closingPriceInfo':{'insCode':'123','instrumentState':{'insCode':None,'dEven':20261103,'hEven':90000,'cEtaval':'A'}}},headers=headers)
         if 'GetInstrumentInfo' in request.url.path:
             return httpx.Response(200,json=data,headers=headers)
         return httpx.Response(200,text=CLIENTS if 'ClientTypeAll' in request.url.path else MARKET,headers=headers)
@@ -96,4 +96,41 @@ def test_diagnostic_captures_separate_state_and_server_clock_comparison():
     assert len(calls)==4
     assert report['instrument_probe']['parsed']['trading_status']=='active'
     assert report['responses']['market']['http_date_minus_local_seconds']==78
-    assert 'instrument_state' in report['responses']
+    assert 'closing_price_info' in report['responses']
+
+
+def test_diagnostic_state_route_fallback_uses_exchange_date():
+    info=json.loads(json.dumps(INFO));info['instrumentInfo'].pop('instrumentState')
+    calls=[]
+    def handle(request):
+        calls.append(request.url.path)
+        if 'GetInstrumentInfo' in request.url.path:return httpx.Response(200,json=info)
+        if 'GetClosingPriceInfo' in request.url.path:return httpx.Response(404)
+        if 'GetInstrumentState' in request.url.path:
+            assert request.url.path=='/api/MarketData/GetInstrumentState/123/20261103'
+            return httpx.Response(200,json={'instrumentState':[{'insCode':'123','dEven':20261103,'hEven':90000,'cEtaval':'A'}]})
+        return httpx.Response(200,text=CLIENTS if 'ClientTypeAll' in request.url.path else MARKET)
+    report=asyncio.run(diagnose(Settings(),transport=httpx.MockTransport(handle),clock=lambda:NOW))
+    assert len(calls)==5
+    assert report['instrument_probe']['parsed']['trading_status']=='active'
+
+
+def test_windows_clock_query_is_read_only_and_does_not_export_raw_names():
+    from types import SimpleNamespace
+    commands=[]
+    def runner(command,**kwargs):
+        commands.append(command)
+        assert kwargs['timeout']==5
+        return SimpleNamespace(returncode=0,stdout='Source: secret-domain-controller.internal\nPhase Offset: -0.01234s\nTime since Last Good Sync Time: 123.4s\nLeap Indicator: 0(no warning)\n')
+    result=windows_clock_status(system='Windows',runner=runner)
+    assert commands==[['w32tm','/query','/status','/verbose']]
+    assert result['phase_offset_seconds']==-.01234
+    assert result['seconds_since_last_good_sync']==123.4
+    assert result['source_category']=='other_configured_source'
+    assert 'secret-domain' not in json.dumps(result)
+
+
+def test_clock_service_unavailable_is_not_fatal():
+    from types import SimpleNamespace
+    assert windows_clock_status(system='Windows',runner=lambda *a,**kw:SimpleNamespace(returncode=5,stdout='private failure'))=={'status':'query_failed','exit_code':5}
+    assert windows_clock_status(system='Linux')=={'status':'not_windows'}

@@ -11,14 +11,54 @@ import json
 import math
 from pathlib import Path
 import platform
+import re
+import subprocess
 import time
 
 import httpx
 
 from config import Settings, TEHRAN
 from domain import StockSnapshot
-from enrichment import EnrichmentError, parse_instrument_info, parse_instrument_state
+from enrichment import EnrichmentError, parse_closing_price_state, parse_instrument_info, parse_instrument_state
 from fetcher import market_clock_diagnostics, parse_client_types, parse_market_watch
+
+
+def windows_clock_status(*, system=None, runner=None):
+    """Read-only Windows time service status; never change/resync time from code.
+
+    Export only numeric fields and a source category, not raw service output,
+    domain/controller names, process environment or arbitrary diagnostic logs.
+    """
+    if (system or platform.system())!="Windows":
+        return {"status":"not_windows"}
+    try:
+        result=(runner or subprocess.run)(["w32tm","/query","/status","/verbose"],
+                    capture_output=True,text=True,timeout=5,check=False,stdin=subprocess.DEVNULL)
+        if result.returncode:
+            return {"status":"query_failed","exit_code":result.returncode}
+        text=result.stdout
+        data={"status":"query_succeeded","note":"Last service observation, not an independent live NTP measurement"}
+        for label,key in (("Phase Offset","phase_offset_seconds"),("Time since Last Good Sync Time","seconds_since_last_good_sync")):
+            match=re.search(r"^\s*"+re.escape(label)+r":\s*([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)s",text,re.M|re.I)
+            if match:
+                value=float(match.group(1))
+                if math.isfinite(value):data[key]=value
+        match=re.search(r"^\s*Leap Indicator:\s*(\d+)",text,re.M|re.I)
+        if match:data["leap_indicator"]=int(match.group(1))
+        match=re.search(r"^\s*Source:\s*(.+)$",text,re.M|re.I)
+        if match:
+            source=match.group(1).strip().lower()
+            host=source.split(",",1)[0].strip()
+            if "local cmos clock" in source or "free-running system clock" in source:
+                data["source_category"]="local_clock"
+            elif "vm ic time" in source:
+                data["source_category"]="virtual_machine_provider"
+            elif host in {"time.windows.com","time.google.com","time.cloudflare.com","pool.ntp.org"} or host.endswith(".pool.ntp.org"):
+                data["source_category"]="public_time_service"
+            else:data["source_category"]="other_configured_source"
+        return data
+    except (OSError,subprocess.SubprocessError,UnicodeError):
+        return {"status":"query_unavailable"}
 
 
 async def diagnose(settings, *, transport=None, clock=None):
@@ -30,6 +70,7 @@ async def diagnose(settings, *, transport=None, clock=None):
               "limits":{"max_data_age_seconds":settings.max_data_age_seconds,
                         "max_source_skew_seconds":settings.max_source_skew_seconds},
               "note":"Public market bodies and selected cache headers only; no environment dump or Telegram credentials."}
+    report["windows_clock_service"]=windows_clock_status()
     def check_cache_age(name):
         age=report["responses"][name].get("headers",{}).get("Age")
         if age is not None:
@@ -110,13 +151,20 @@ async def diagnose(settings, *, transport=None, clock=None):
                     metadata=parse_instrument_info(json.loads(text),stock,received_at,settings.max_source_skew_seconds)
                     report["instrument_probe"]["parsed"]=metadata_dict(metadata)
                     if metadata.instrument_type=="equity" and metadata.trading_status is None:
-                        text,state_at=await capture("instrument_state",settings.history_api_base.rstrip("/")+"/Instrument/GetInstrumentState/"+code,
+                        text,state_at=await capture("closing_price_info",settings.history_api_base.rstrip("/")+"/ClosingPrice/GetClosingPriceInfo/"+code,
                                                     headers={"Accept":"application/json","Cache-Control":"no-cache","Pragma":"no-cache"})
+                        dated=False
+                        if report["responses"]["closing_price_info"].get("status_code")==404:
+                            day=clock().astimezone(TEHRAN).strftime("%Y%m%d")
+                            text,state_at=await capture("instrument_state",settings.history_api_base.rstrip("/")+"/MarketData/GetInstrumentState/"+code+"/"+day,
+                                                        headers={"Accept":"application/json","Cache-Control":"no-cache","Pragma":"no-cache"})
+                            dated=True
                         if text is None:
                             report["instrument_probe"]["validation_error"]="Separate instrument-state request failed; status remains unverified"
                         else:
-                            check_cache_age("instrument_state")
-                            status,changed=parse_instrument_state(json.loads(text),code,state_at,settings.max_source_skew_seconds)
+                            check_cache_age("instrument_state" if dated else "closing_price_info")
+                            parser=parse_instrument_state if dated else parse_closing_price_state
+                            status,changed=parser(json.loads(text),code,state_at,settings.max_source_skew_seconds)
                             report["instrument_probe"]["parsed"].update(trading_status=status,state_changed_at=changed.isoformat())
                 except EnrichmentError as exc:
                     report["instrument_probe"]["validation_error"]=str(exc)

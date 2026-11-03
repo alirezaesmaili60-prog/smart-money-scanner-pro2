@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from domain import MarketSnapshot, StockSnapshot
-from enrichment import EnrichmentError, OfficialEnricher, parse_instrument_info,parse_instrument_state
+from enrichment import EnrichmentError, OfficialEnricher, parse_closing_price_state, parse_instrument_info,parse_instrument_state
 
 NOW = datetime(2026, 11, 2, 6, 30, tzinfo=timezone.utc)
 
@@ -244,8 +244,8 @@ def test_separate_state_request_and_sector_propagation():
     calls=[]
     def handle(request):
         calls.append(request.url.path)
-        if "GetInstrumentState" in request.url.path:
-            return httpx.Response(200,json={"instrumentState":[{"insCode":"123","dEven":20261031,"hEven":90000,"cEtaval":"A"}]})
+        if "GetClosingPriceInfo" in request.url.path:
+            return httpx.Response(200,json={"closingPriceInfo":{"insCode":"123","instrumentState":{"insCode":None,"dEven":20261031,"hEven":90000,"cEtaval":"A"}}})
         return httpx.Response(200,json=data)
     async def run():
         enricher=OfficialEnricher(settings(),transport=httpx.MockTransport(handle),clock=lambda:NOW)
@@ -256,6 +256,7 @@ def test_separate_state_request_and_sector_propagation():
             assert result.stocks[1].trading_status is None
             assert all(s.sector_name=="فلزات" for s in result.stocks)
             assert len(calls)==2
+            assert calls[-1]=="/api/ClosingPrice/GetClosingPriceInfo/123"
         finally:
             await enricher.close()
     asyncio.run(run())
@@ -265,7 +266,7 @@ def test_failed_separate_state_keeps_classification_but_never_active():
     data=payload()
     data["instrumentInfo"].pop("instrumentState")
     def handle(request):
-        return httpx.Response(403) if "GetInstrumentState" in request.url.path else httpx.Response(200,json=data)
+        return httpx.Response(403) if "GetClosingPriceInfo" in request.url.path else httpx.Response(200,json=data)
     async def run():
         enricher=OfficialEnricher(settings(),transport=httpx.MockTransport(handle),clock=lambda:NOW)
         try:
@@ -286,3 +287,45 @@ def test_common_share_families_and_identifier_agreement(yval,prefix):
     data["instrumentInfo"]["instrumentID"]="IRR1RIGHTS01"
     with pytest.raises(EnrichmentError,match="identifier mismatch"):
         parse_instrument_info(data,stock(),NOW)
+
+
+def test_sdk_state_route_fallback_requires_date_and_marketdata_namespace():
+    data=payload();data['instrumentInfo'].pop('instrumentState')
+    calls=[]
+    def handle(request):
+        calls.append(request.url.path)
+        if 'GetInstrumentInfo' in request.url.path:return httpx.Response(200,json=data)
+        if 'GetClosingPriceInfo' in request.url.path:return httpx.Response(404)
+        assert request.url.path=='/api/MarketData/GetInstrumentState/123/20261102'
+        return httpx.Response(200,json={'instrumentState':[{'insCode':'123','dEven':20261102,'hEven':90000,'cEtaval':'A'}]})
+    async def run():
+        enricher=OfficialEnricher(settings(),transport=httpx.MockTransport(handle),clock=lambda:NOW)
+        try:
+            result=await enricher.enrich(snapshot())
+            assert result.stocks[0].trading_status=='active'
+            assert len(calls)==3
+        finally:await enricher.close()
+    asyncio.run(run())
+
+
+def test_bad_current_state_never_falls_back_to_older_active_history():
+    data=payload();data['instrumentInfo'].pop('instrumentState')
+    calls=[]
+    def handle(request):
+        calls.append(request.url.path)
+        if 'GetInstrumentInfo' in request.url.path:return httpx.Response(200,json=data)
+        assert 'GetClosingPriceInfo' in request.url.path
+        return httpx.Response(200,json={'closingPriceInfo':{'insCode':'123','instrumentState':{'cEtaval':'IS','dEven':0,'hEven':0}}})
+    async def run():
+        enricher=OfficialEnricher(settings(),transport=httpx.MockTransport(handle),clock=lambda:NOW)
+        try:
+            result=await enricher.enrich(snapshot())
+            assert result.stocks[0].trading_status is None
+            assert len(calls)==2
+        finally:await enricher.close()
+    asyncio.run(run())
+
+
+def test_current_state_cannot_belong_to_another_instrument():
+    with pytest.raises(EnrichmentError,match='identity mismatch'):
+        parse_closing_price_state({'closingPriceInfo':{'insCode':'456','instrumentState':{'dEven':20261031,'hEven':90000,'cEtaval':'A'}}},'123',NOW)

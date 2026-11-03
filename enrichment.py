@@ -23,7 +23,10 @@ from domain import EQUITY_ID_PREFIXES, MarketSnapshot, StockSnapshot
 TEHRAN = ZoneInfo("Asia/Tehran")
 LOGGER = logging.getLogger(__name__)
 ENDPOINT = "https://cdn.tsetmc.com/api/Instrument/GetInstrumentInfo/{}"
-STATE_ENDPOINT = "https://cdn.tsetmc.com/api/Instrument/GetInstrumentState/{}"
+# Route signatures verified in the public tsetmc 0.70.2 client source:
+# Instrument.closing_price_info and InstrumentOnDate.states.
+CLOSING_INFO_ENDPOINT = "https://cdn.tsetmc.com/api/ClosingPrice/GetClosingPriceInfo/{}"
+STATE_ENDPOINT = "https://cdn.tsetmc.com/api/MarketData/GetInstrumentState/{}/{}"
 
 
 class EnrichmentError(ValueError):
@@ -93,6 +96,15 @@ def parse_instrument_state(payload, inscode, now, future_tolerance_seconds=15):
         raise EnrichmentError("Conflicting latest instrument state events")
     state_code = codes.pop()
     return ("active" if state_code == "A" else "halted"), changed_at
+
+
+def parse_closing_price_state(payload, inscode, now, future_tolerance_seconds=15):
+    if not isinstance(payload,dict) or not isinstance(payload.get("closingPriceInfo"),dict):
+        raise EnrichmentError("Missing closingPriceInfo object")
+    info=payload["closingPriceInfo"]
+    if isinstance(info.get("insCode"),bool) or str(info.get("insCode")) != inscode:
+        raise EnrichmentError("Closing-price instrument identity mismatch")
+    return parse_instrument_state({"instrumentState":info.get("instrumentState")},inscode,now,future_tolerance_seconds)
 
 
 def parse_instrument_info(payload: dict, stock: StockSnapshot, now: datetime,
@@ -237,8 +249,16 @@ class OfficialEnricher:
         partial = _CacheEntry(metadata, received_at, received_at.astimezone(TEHRAN).date(), _symbol(stock.symbol))
         self._cache[stock.inscode] = partial
         if metadata.instrument_type == "equity" and metadata.trading_status is None:
-            state_payload, received_at = await self._get_json(STATE_ENDPOINT.format(stock.inscode))
-            status, changed = parse_instrument_state(state_payload,stock.inscode,received_at,self.settings.max_source_skew_seconds)
+            try:
+                state_payload,received_at=await self._get_json(CLOSING_INFO_ENDPOINT.format(stock.inscode))
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code != 404:
+                    raise
+                day=self._clock().astimezone(TEHRAN).strftime("%Y%m%d")
+                state_payload,received_at=await self._get_json(STATE_ENDPOINT.format(stock.inscode,day))
+                status,changed=parse_instrument_state(state_payload,stock.inscode,received_at,self.settings.max_source_skew_seconds)
+            else:
+                status,changed=parse_closing_price_state(state_payload,stock.inscode,received_at,self.settings.max_source_skew_seconds)
             metadata = replace(metadata,trading_status=status,state_changed_at=changed)
         return _CacheEntry(metadata,received_at,received_at.astimezone(TEHRAN).date(),_symbol(stock.symbol))
 
