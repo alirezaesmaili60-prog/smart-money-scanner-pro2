@@ -272,3 +272,18 @@ def test_fresh_unmatched_rows_cannot_mask_stale_client_matches():
         finally:
             await fetcher.close()
     asyncio.run(run())
+
+
+def test_observed_full_26_column_yval_classification_does_not_invent_state():
+    # The older 23-column fixture remains unclassified; only the observed full
+    # contract and a supported common-share identifier establish classification.
+    full=market_row().split(',')+['','','N1']
+    assert parse_market_watch('@@'+','.join(full))['123'].instrument_type=='equity'
+    full[22]='305'
+    assert parse_market_watch('@@'+','.join(full))['123'].instrument_type=='unsupported'
+    assert parse_market_watch('@@'+market_row())['123'].instrument_type is None
+    full[22]='300'; full[1]='IRR1RIGHTS001'
+    assert parse_market_watch('@@'+','.join(full))['123'].instrument_type=='unsupported'
+    for yval,prefix in [('303','IRO3'),('309','IRO7')]:
+        full[22]=yval;full[1]=prefix+'SYNTH001'
+        assert parse_market_watch('@@'+','.join(full))['123'].instrument_type=='equity'

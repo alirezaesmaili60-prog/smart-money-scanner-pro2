@@ -18,11 +18,12 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from domain import MarketSnapshot, StockSnapshot
+from domain import EQUITY_ID_PREFIXES, MarketSnapshot, StockSnapshot
 
 TEHRAN = ZoneInfo("Asia/Tehran")
 LOGGER = logging.getLogger(__name__)
 ENDPOINT = "https://cdn.tsetmc.com/api/Instrument/GetInstrumentInfo/{}"
+STATE_ENDPOINT = "https://cdn.tsetmc.com/api/Instrument/GetInstrumentState/{}"
 
 
 class EnrichmentError(ValueError):
@@ -32,8 +33,8 @@ class EnrichmentError(ValueError):
 @dataclass(frozen=True)
 class InstrumentMetadata:
     instrument_type: str
-    trading_status: str
-    state_changed_at: datetime
+    trading_status: str | None
+    state_changed_at: datetime | None
     sector_name: str | None = None
 
 
@@ -49,24 +50,11 @@ def _symbol(value: str) -> str:
     return "".join(unicodedata.normalize("NFKC", value).replace("ي", "ی").replace("ك", "ک").replace("\u200c", "").split())
 
 
-def parse_instrument_info(payload: dict, stock: StockSnapshot, now: datetime,
-                          future_tolerance_seconds: float = 15) -> InstrumentMetadata:
-    """Strict supported JSON contract; no inference from company-name fields."""
-    if not isinstance(payload, dict) or not isinstance(payload.get("instrumentInfo"), dict):
-        raise EnrichmentError("Missing instrumentInfo object")
-    info = payload["instrumentInfo"]
-    raw_code = info.get("insCode")
-    if isinstance(raw_code, bool) or not isinstance(raw_code, (str, int)) or str(raw_code) != stock.inscode:
-        raise EnrichmentError("Instrument code mismatch")
-    raw_symbol = info.get("lVal18AFC")
-    if not isinstance(raw_symbol, str) or not _symbol(raw_symbol) or _symbol(raw_symbol) != _symbol(stock.symbol):
-        raise EnrichmentError("Instrument symbol mismatch")
-    yval = info.get("yVal")
-    if isinstance(yval, bool) or not isinstance(yval, (int, str)) or not str(yval).isdigit():
-        raise EnrichmentError("Missing numeric instrument classification")
-    state = info.get("instrumentState")
+def _state_event(state, inscode):
     if not isinstance(state, dict):
         raise EnrichmentError("Missing instrument state")
+    if state.get("insCode") is not None and str(state["insCode"]) != inscode:
+        raise EnrichmentError("Instrument state identity mismatch")
     state_code = state.get("cEtaval")
     if not isinstance(state_code, str) or not state_code.strip():
         raise EnrichmentError("Missing instrument state code")
@@ -84,15 +72,61 @@ def parse_instrument_info(payload: dict, stock: StockSnapshot, now: datetime,
         ).astimezone(timezone.utc)
     except (KeyError, TypeError, ValueError) as exc:
         raise EnrichmentError("Invalid state-change timestamp") from exc
+    return state_code.strip(), changed_at
+
+
+def parse_instrument_state(payload, inscode, now, future_tolerance_seconds=15):
+    """Select latest dated state event; never fall back to an older active event."""
+    if not isinstance(payload, dict):
+        raise EnrichmentError("Missing instrumentState response")
+    states = payload.get("instrumentState")
+    if isinstance(states, dict):
+        states = [states]
+    if not isinstance(states, list) or not states:
+        raise EnrichmentError("Missing instrument state events")
+    events = [_state_event(state, inscode) for state in states]
+    changed_at = max(at for _, at in events)
     if changed_at > now + timedelta(seconds=future_tolerance_seconds):
         raise EnrichmentError("Future state-change timestamp")
+    codes = {code for code, at in events if at == changed_at}
+    if len(codes) != 1:
+        raise EnrichmentError("Conflicting latest instrument state events")
+    state_code = codes.pop()
+    return ("active" if state_code == "A" else "halted"), changed_at
+
+
+def parse_instrument_info(payload: dict, stock: StockSnapshot, now: datetime,
+                          future_tolerance_seconds: float = 15) -> InstrumentMetadata:
+    """Identity/classification are independent of the separate state API."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("instrumentInfo"), dict):
+        raise EnrichmentError("Missing instrumentInfo object")
+    info = payload["instrumentInfo"]
+    raw_code = info.get("insCode")
+    if isinstance(raw_code, bool) or not isinstance(raw_code, (str, int)) or str(raw_code) != stock.inscode:
+        raise EnrichmentError("Instrument code mismatch")
+    raw_symbol = info.get("lVal18AFC")
+    if not isinstance(raw_symbol, str) or not _symbol(raw_symbol) or _symbol(raw_symbol) != _symbol(stock.symbol):
+        raise EnrichmentError("Instrument symbol mismatch")
+    yval = info.get("yVal")
+    if isinstance(yval, bool) or not isinstance(yval, (int, str)) or not str(yval).isdigit():
+        raise EnrichmentError("Missing numeric instrument classification")
+    yval = str(int(yval))
+    if yval in EQUITY_ID_PREFIXES and info.get("instrumentID") is not None:
+        if not isinstance(info["instrumentID"],str) or not info["instrumentID"].startswith(EQUITY_ID_PREFIXES[yval]):
+            raise EnrichmentError("Instrument classification/identifier mismatch")
+    trading_status = changed_at = None
+    if info.get("instrumentState") is not None:
+        trading_status, changed_at = parse_instrument_state({"instrumentState":info["instrumentState"]},stock.inscode,now,future_tolerance_seconds)
     sector = info.get("sector")
+    if isinstance(sector,dict) and sector.get("cSecVal") is not None and stock.sector_code:
+        if str(sector["cSecVal"]).strip() != stock.sector_code.strip():
+            raise EnrichmentError("Instrument sector identity mismatch")
     sector_name = sector.get("lSecVal") if isinstance(sector, dict) else None
     if not isinstance(sector_name, str) or not sector_name.strip():
         sector_name = None
     return InstrumentMetadata(
-        instrument_type="equity" if int(yval) == 300 else "other",
-        trading_status="active" if state_code.strip() == "A" else "halted",
+        instrument_type="equity" if yval in EQUITY_ID_PREFIXES else "other",
+        trading_status=trading_status,
         state_changed_at=changed_at,
         sector_name=sector_name.strip() if sector_name else None,
     )
@@ -128,6 +162,8 @@ class OfficialEnricher:
         await self._client.aclose()
 
     def _candidate(self, stock: StockSnapshot) -> bool:
+        if stock.instrument_type in {"other", "unsupported"}:
+            return False
         if not all(_positive(value) for value in (stock.last_price, stock.previous_close,
                                                   stock.base_volume, stock.total_volume,
                                                   stock.real_buy_volume, stock.real_buy_count,
@@ -144,16 +180,14 @@ class OfficialEnricher:
                 and self.settings.price_change_min <= change <= self.settings.price_change_max
                 and stock.real_buy_volume > stock.real_sell_volume)
 
-    async def _request(self, stock: StockSnapshot) -> _CacheEntry:
-        if not stock.inscode.isdigit():
-            raise EnrichmentError("Invalid instrument code")
+    async def _get_json(self, url):
         if self._cooldown_until is not None and self._clock() < self._cooldown_until:
             raise EnrichmentError("Official endpoint is in cooldown")
         attempts = max(1, int(self.settings.retry_attempts))
         for attempt in range(attempts):
             response = None
             try:
-                response = await self._client.get(ENDPOINT.format(stock.inscode), follow_redirects=False)
+                response = await self._client.get(url, follow_redirects=False)
                 delay = self.settings.backoff_seconds * 2 ** attempt + random.uniform(0, .5)
                 if response.status_code in {408, 425, 429, 500, 502, 503, 504}:
                     retry_after = response.headers.get("Retry-After")
@@ -186,14 +220,27 @@ class OfficialEnricher:
                         raise EnrichmentError("Invalid HTTP cache age") from exc
                     if not math.isfinite(age_value) or age_value < 0 or age_value > min(30, self.settings.enrichment_cache_seconds):
                         raise EnrichmentError("Official metadata response is cached too long")
-                metadata = parse_instrument_info(response.json(), stock, received_at,
-                                                 self.settings.max_source_skew_seconds)
-                return _CacheEntry(metadata, received_at, received_at.astimezone(TEHRAN).date(), _symbol(stock.symbol))
+                return response.json(), received_at
             except httpx.TransportError:
                 if attempt + 1 == attempts:
                     raise
                 await asyncio.sleep(self.settings.backoff_seconds * 2 ** attempt + random.uniform(0, .5))
         raise EnrichmentError("Official metadata retries exhausted")
+
+    async def _request(self, stock: StockSnapshot) -> _CacheEntry:
+        if not stock.inscode.isdigit():
+            raise EnrichmentError("Invalid instrument code")
+        payload, received_at = await self._get_json(ENDPOINT.format(stock.inscode))
+        metadata = parse_instrument_info(payload, stock, received_at, self.settings.max_source_skew_seconds)
+        # Preserve validated classification even if the separate state request
+        # fails. Its status remains None; old tradability is never fabricated.
+        partial = _CacheEntry(metadata, received_at, received_at.astimezone(TEHRAN).date(), _symbol(stock.symbol))
+        self._cache[stock.inscode] = partial
+        if metadata.instrument_type == "equity" and metadata.trading_status is None:
+            state_payload, received_at = await self._get_json(STATE_ENDPOINT.format(stock.inscode))
+            status, changed = parse_instrument_state(state_payload,stock.inscode,received_at,self.settings.max_source_skew_seconds)
+            metadata = replace(metadata,trading_status=status,state_changed_at=changed)
+        return _CacheEntry(metadata,received_at,received_at.astimezone(TEHRAN).date(),_symbol(stock.symbol))
 
     async def enrich(self, snapshot: MarketSnapshot) -> MarketSnapshot:
         self.last_error_count = 0
@@ -251,14 +298,18 @@ class OfficialEnricher:
         await asyncio.gather(*(update(stock) for stock in candidates[:self.settings.enrichment_max_per_cycle]))
         now = self._clock()
         stocks = []
+        sector_names = {}
         for stock in snapshot.stocks:
             cache = self._cache.get(stock.inscode)
             if cache is None or cache.classification_day != now.astimezone(TEHRAN).date():
                 stocks.append(stock)
                 continue
             fresh = 0 <= (now - cache.received_at).total_seconds() < ttl
+            if cache.metadata.sector_name:
+                sector_names[stock.sector_code] = cache.metadata.sector_name
             stocks.append(replace(stock,
                                   instrument_type=cache.metadata.instrument_type,
                                   trading_status=cache.metadata.trading_status if fresh else None,
                                   sector_name=cache.metadata.sector_name or stock.sector_name))
+        stocks = [replace(stock,sector_name=sector_names.get(stock.sector_code,stock.sector_name)) for stock in stocks]
         return replace(snapshot, stocks=stocks)

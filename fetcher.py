@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from domain import MarketSnapshot, StockSnapshot
+from domain import EQUITY_ID_PREFIXES, MarketSnapshot, StockSnapshot
 
 TEHRAN = ZoneInfo("Asia/Tehran")
 
@@ -46,6 +46,7 @@ class MarketRow:
     turnover_rials: float
     upper_limit: float | None
     source_time: time
+    instrument_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -159,6 +160,12 @@ def parse_market_watch(payload: str) -> dict[str, MarketRow]:
             if inscode in result:
                 raise PayloadError("Duplicate full market instrument row")
             upper = _number(fields[19], "upper_limit")
+            # Observed full 26-column contract: column 22 is YVal. Require its
+            # matching common-share ID prefix; never infer tradability.
+            instrument_type = None
+            if len(fields) == 26 and fields[22].isdigit():
+                prefix = EQUITY_ID_PREFIXES.get(fields[22])
+                instrument_type = "equity" if prefix and fields[1].startswith(prefix) else "unsupported"
             result[inscode] = MarketRow(
                 inscode=inscode,
                 symbol=fields[2],
@@ -170,6 +177,7 @@ def parse_market_watch(payload: str) -> dict[str, MarketRow]:
                 turnover_rials=_number(fields[10], "turnover_rials"),
                 upper_limit=upper or None,
                 source_time=_source_time(fields[4]),
+                instrument_type=instrument_type,
             )
     if not result:
         raise PayloadError("No full legacy market rows; endpoint/schema may have changed")
@@ -358,7 +366,7 @@ class TSEFetcher:
                 best_bid_volume=best.best_bid_volume if best else None,
                 best_bid_price=best.best_bid_price if best else None,
                 best_ask_price=best.best_ask_price if best else None,
-                instrument_type=None, trading_status=None,
+                instrument_type=row.instrument_type, trading_status=None,
             ))
         if not stocks:
             raise PayloadError("No fresh matching instruments between market and client data")

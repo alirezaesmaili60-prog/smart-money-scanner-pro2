@@ -77,3 +77,23 @@ def test_diagnostic_requires_local_ack(monkeypatch):
     with pytest.raises(SystemExit) as result:
         main()
     assert result.value.code==2
+
+
+def test_diagnostic_captures_separate_state_and_server_clock_comparison():
+    from datetime import timedelta
+    data=json.loads(json.dumps(INFO))
+    data['instrumentInfo'].pop('instrumentState')
+    calls=[]
+    def handle(request):
+        calls.append(request)
+        headers={'Date':'Tue, 03 Nov 2026 06:31:18 GMT'}
+        if 'GetInstrumentState' in request.url.path:
+            return httpx.Response(200,json={'instrumentState':[{'insCode':'123','dEven':20261103,'hEven':90000,'cEtaval':'A'}]},headers=headers)
+        if 'GetInstrumentInfo' in request.url.path:
+            return httpx.Response(200,json=data,headers=headers)
+        return httpx.Response(200,text=CLIENTS if 'ClientTypeAll' in request.url.path else MARKET,headers=headers)
+    report=asyncio.run(diagnose(Settings(),transport=httpx.MockTransport(handle),clock=lambda:NOW))
+    assert len(calls)==4
+    assert report['instrument_probe']['parsed']['trading_status']=='active'
+    assert report['responses']['market']['http_date_minus_local_seconds']==78
+    assert 'instrument_state' in report['responses']

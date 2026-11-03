@@ -1,5 +1,37 @@
 # Validation record
 
+## Captured live info/state separation and share classification
+
+**217 tests passed** on Python 3.12/Linux. The user's local capture returned
+HTTP 200 for market, clients and Folad instrument info. Local and Tehran offsets
+were both +03:30; HTTP Date headers were approximately 78 seconds ahead of the
+recorded local UTC receipt. These headers are a comparison, not trusted NTP
+evidence or permission to shift timestamps automatically.
+
+The actual info response has verified identity/YVal/sector data but no embedded
+instrumentState. Classification now survives a missing/failed separate state
+request; tradability stays unknown until validated. The separate state adapter
+supports a single event or list, latest-event selection, identity/date/cache
+checks, conflict/future rejection, and never falls back to an older active event.
+Its actual remote response remains pending a new user-local capture; tests use
+synthetic contracts, and no cloud TSETMC requests were made.
+
+The observed 26-column MarketWatch contract provides YVal and matching common
+share ID families (300/IRO1, 303/IRO3, 309/IRO7). Unsupported instruments remain
+outside the default common-share scope. Parsing the supplied capture at its
+original recorded local time yielded 301 fresh joined instruments, 188 classified
+common shares and 39 observed sectors, with no eligible signals on a single
+unwarmed snapshot and without asserting any active state. The supplied Folad
+book has a ceiling bid and an ask above the current ceiling; the corrected queue
+check marks it locked rather than treating that ask as executable. No claim is
+made about the current order book after the capture time.
+
+Regression tests cover classification/state separation, separate-state failures,
+sector-name propagation with identity checks, latest-state ordering, unknown/
+conflicting/future states, common-share ID agreement, diagnostic capture of the
+separate response and HTTP clock deltas, and invalid/non-executable quotes.
+Uploaded live data is not published in this repository.
+
 ## Live clock filtering and local diagnostics
 
 **201 tests passed** on Python 3.12/Linux. Clock selection now excludes stale or

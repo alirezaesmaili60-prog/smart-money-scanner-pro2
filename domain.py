@@ -2,6 +2,10 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+# Common-share families in the observed full MarketWatch contract. Rights,
+# derivatives, bonds and funds use other YVal/identifier combinations.
+EQUITY_ID_PREFIXES = {"300":"IRO1", "303":"IRO3", "309":"IRO7"}
+
 
 @dataclass(frozen=True)
 class StockSnapshot:

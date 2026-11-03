@@ -133,10 +133,17 @@ class Analyzer:
             and _finite(stock.best_bid_price, positive=True)
         ):
             return "unknown"
+        if stock.best_bid_price > stock.upper_limit + 0.5:
+            return "unknown"
+        if stock.best_ask_volume > 0 and not _finite(stock.best_ask_price,positive=True):
+            return "unknown"
         # Use the actual permitted ceiling, allowing half a rial for rounding.
         at_ceiling = stock.best_bid_price >= stock.upper_limit - 0.5
-        if at_ceiling and stock.best_bid_volume > 0 and stock.best_ask_volume == 0:
+        executable_ask = (stock.best_ask_volume > 0 and stock.best_ask_price <= stock.upper_limit + 0.5)
+        if at_ceiling and stock.best_bid_volume > 0 and not executable_ask:
             return "locked"
+        if stock.best_ask_volume > 0 and not executable_ask:
+            return "unknown"
         return "clear"
 
     def _window(self, history: deque[_Point], current: _Point, seconds: int, price: float) -> tuple[float | None, float | None]:

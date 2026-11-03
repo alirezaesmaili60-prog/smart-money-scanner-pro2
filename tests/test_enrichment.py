@@ -3,12 +3,13 @@ import asyncio
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
 
 from domain import MarketSnapshot, StockSnapshot
-from enrichment import EnrichmentError, OfficialEnricher, parse_instrument_info
+from enrichment import EnrichmentError, OfficialEnricher, parse_instrument_info,parse_instrument_state
 
 NOW = datetime(2026, 11, 2, 6, 30, tzinfo=timezone.utc)
 
@@ -50,7 +51,6 @@ def test_supported_metadata_old_state_change_remains_valid():
 
 
 @pytest.mark.parametrize("change", [
-    lambda p: p["instrumentInfo"].pop("instrumentState"),
     lambda p: p["instrumentInfo"].pop("yVal"),
     lambda p: p["instrumentInfo"].update(yVal=True),
     lambda p: p["instrumentInfo"].update(insCode=456),
@@ -209,3 +209,80 @@ def test_enrichment_reports_missing_schema_field_without_inventing_metadata():
         finally:
             await enricher.close()
     asyncio.run(run())
+
+
+def test_info_without_state_preserves_classification_only():
+    data=payload()
+    data["instrumentInfo"].pop("instrumentState")
+    result=parse_instrument_info(data,stock(),NOW)
+    assert result.instrument_type=="equity"
+    assert result.trading_status is None and result.state_changed_at is None
+
+
+def test_separate_state_list_uses_latest_event_not_first_active():
+    events={"instrumentState":[{"insCode":"123","dEven":20261031,"hEven":90000,"cEtaval":"A"},
+                               {"insCode":"123","dEven":20261102,"hEven":95900,"cEtaval":"IS"}]}
+    status,at=parse_instrument_state(events,"123",NOW)
+    assert status=="halted" and at.astimezone(ZoneInfo('Asia/Tehran')).hour==9
+    events["instrumentState"].reverse()
+    assert parse_instrument_state(events,"123",NOW)==(status,at)
+
+
+@pytest.mark.parametrize("states", [[],[{"insCode":"456","dEven":20261031,"hEven":90000,"cEtaval":"A"}],
+    [{"insCode":"123","dEven":20261103,"hEven":90000,"cEtaval":"A"}],
+    [{"dEven":20261031,"hEven":90000,"cEtaval":"A"},{"dEven":20261031,"hEven":90000,"cEtaval":"IS"}],
+    [{"cEtaval":"A"}], [{"dEven":0,"hEven":0,"cEtaval":"A"}]])
+def test_separate_state_empty_invalid_future_or_conflicting_is_rejected(states):
+    with pytest.raises(EnrichmentError):
+        parse_instrument_state({"instrumentState":states},"123",NOW)
+
+
+def test_separate_state_request_and_sector_propagation():
+    data=payload()
+    data["instrumentInfo"].pop("instrumentState")
+    data["instrumentInfo"]["sector"]={"cSecVal":"27 ","lSecVal":"فلزات"}
+    calls=[]
+    def handle(request):
+        calls.append(request.url.path)
+        if "GetInstrumentState" in request.url.path:
+            return httpx.Response(200,json={"instrumentState":[{"insCode":"123","dEven":20261031,"hEven":90000,"cEtaval":"A"}]})
+        return httpx.Response(200,json=data)
+    async def run():
+        enricher=OfficialEnricher(settings(),transport=httpx.MockTransport(handle),clock=lambda:NOW)
+        try:
+            peer=replace(stock("456"),instrument_type="equity",real_buy_count=100000)
+            result=await enricher.enrich(snapshot([stock(),peer]))
+            assert result.stocks[0].trading_status=="active"
+            assert result.stocks[1].trading_status is None
+            assert all(s.sector_name=="فلزات" for s in result.stocks)
+            assert len(calls)==2
+        finally:
+            await enricher.close()
+    asyncio.run(run())
+
+
+def test_failed_separate_state_keeps_classification_but_never_active():
+    data=payload()
+    data["instrumentInfo"].pop("instrumentState")
+    def handle(request):
+        return httpx.Response(403) if "GetInstrumentState" in request.url.path else httpx.Response(200,json=data)
+    async def run():
+        enricher=OfficialEnricher(settings(),transport=httpx.MockTransport(handle),clock=lambda:NOW)
+        try:
+            result=await enricher.enrich(snapshot())
+            assert result.stocks[0].instrument_type=="equity"
+            assert result.stocks[0].trading_status is None
+            assert enricher.last_errors[0]["reason"]=="HTTP 403"
+        finally:
+            await enricher.close()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("yval,prefix",[(300,"IRO1"),(303,"IRO3"),(309,"IRO7")])
+def test_common_share_families_and_identifier_agreement(yval,prefix):
+    data=payload(yval=yval)
+    data["instrumentInfo"]["instrumentID"]=prefix+"SYNTH001"
+    assert parse_instrument_info(data,stock(),NOW).instrument_type=="equity"
+    data["instrumentInfo"]["instrumentID"]="IRR1RIGHTS01"
+    with pytest.raises(EnrichmentError,match="identifier mismatch"):
+        parse_instrument_info(data,stock(),NOW)

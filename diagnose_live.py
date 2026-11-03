@@ -5,6 +5,7 @@ import argparse
 import asyncio
 from dataclasses import asdict
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import json
 import math
@@ -16,7 +17,7 @@ import httpx
 
 from config import Settings, TEHRAN
 from domain import StockSnapshot
-from enrichment import EnrichmentError, parse_instrument_info
+from enrichment import EnrichmentError, parse_instrument_info, parse_instrument_state
 from fetcher import market_clock_diagnostics, parse_client_types, parse_market_watch
 
 
@@ -29,6 +30,17 @@ async def diagnose(settings, *, transport=None, clock=None):
               "limits":{"max_data_age_seconds":settings.max_data_age_seconds,
                         "max_source_skew_seconds":settings.max_source_skew_seconds},
               "note":"Public market bodies and selected cache headers only; no environment dump or Telegram credentials."}
+    def check_cache_age(name):
+        age=report["responses"][name].get("headers",{}).get("Age")
+        if age is not None:
+            try:
+                value=float(age)
+            except (TypeError,ValueError) as exc:
+                raise EnrichmentError("Invalid HTTP cache age") from exc
+            if not math.isfinite(value) or value<0 or value>min(30,settings.enrichment_cache_seconds):
+                raise EnrichmentError("Official metadata response is cached too long")
+    def metadata_dict(metadata):
+        return {**asdict(metadata),"state_changed_at":metadata.state_changed_at.isoformat() if metadata.state_changed_at else None}
     async with httpx.AsyncClient(trust_env=False,verify=True,transport=transport,timeout=settings.timeout_seconds,
                                limits=httpx.Limits(max_connections=2,max_keepalive_connections=2),
                                headers={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
@@ -43,6 +55,12 @@ async def diagnose(settings, *, transport=None, clock=None):
                 result={"status_code":response.status_code,"received_at":at.isoformat(),
                         "headers":{key:response.headers[key] for key in ("Date","Age","Content-Type","Retry-After") if key in response.headers},
                         "body_sha256":hashlib.sha256(response.content).hexdigest()}
+                if response.headers.get("Date"):
+                    try:
+                        delta=(parsedate_to_datetime(response.headers["Date"])-at).total_seconds()
+                        result["http_date_minus_local_seconds"]=delta
+                    except (ValueError,TypeError,OverflowError):
+                        result["http_date_parse_error"]=True
                 # Limit the artifact size. The normal legacy payload is far smaller.
                 if len(response.content)>8*1024*1024:
                     result["error"]="Response exceeded 8 MiB diagnostic limit"
@@ -88,16 +106,18 @@ async def diagnose(settings, *, transport=None, clock=None):
                                           headers={"Accept":"application/json","Cache-Control":"no-cache","Pragma":"no-cache"})
             if text is not None:
                 try:
-                    age=report["responses"]["instrument_info"].get("headers",{}).get("Age")
-                    if age is not None:
-                        try:
-                            age_value=float(age)
-                        except (TypeError,ValueError) as exc:
-                            raise EnrichmentError("Invalid HTTP cache age") from exc
-                        if not math.isfinite(age_value) or age_value<0 or age_value>min(30,settings.enrichment_cache_seconds):
-                            raise EnrichmentError("Official metadata response is cached too long")
+                    check_cache_age("instrument_info")
                     metadata=parse_instrument_info(json.loads(text),stock,received_at,settings.max_source_skew_seconds)
-                    report["instrument_probe"]["parsed"]={**asdict(metadata),"state_changed_at":metadata.state_changed_at.isoformat()}
+                    report["instrument_probe"]["parsed"]=metadata_dict(metadata)
+                    if metadata.instrument_type=="equity" and metadata.trading_status is None:
+                        text,state_at=await capture("instrument_state",settings.history_api_base.rstrip("/")+"/Instrument/GetInstrumentState/"+code,
+                                                    headers={"Accept":"application/json","Cache-Control":"no-cache","Pragma":"no-cache"})
+                        if text is None:
+                            report["instrument_probe"]["validation_error"]="Separate instrument-state request failed; status remains unverified"
+                        else:
+                            check_cache_age("instrument_state")
+                            status,changed=parse_instrument_state(json.loads(text),code,state_at,settings.max_source_skew_seconds)
+                            report["instrument_probe"]["parsed"].update(trading_status=status,state_changed_at=changed.isoformat())
                 except EnrichmentError as exc:
                     report["instrument_probe"]["validation_error"]=str(exc)
                 except (ValueError,TypeError,KeyError):

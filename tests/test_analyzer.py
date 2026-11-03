@@ -206,6 +206,20 @@ def test_queue_locked_even_if_latest_trade_is_below_ceiling():
     assert not result.stocks[0].eligible
 
 
+def test_ask_above_current_upper_limit_is_not_an_executable_exit_from_buy_queue():
+    analyzer=Analyzer(Settings())
+    analyze(analyzer)
+    result=analyze(analyzer,START+timedelta(minutes=5),[equity(best_bid_price=10500,upper_limit=10500,
+                   best_ask_price=10600,best_ask_volume=10000,real_buy_volume=12000000,total_volume=23000000)])
+    assert result.stocks[0].queue_status=="locked"
+    assert not result.stocks[0].eligible
+
+
+def test_missing_positive_ask_price_or_out_of_bounds_bid_is_unknown():
+    assert Analyzer._queue(equity(best_ask_price=None))=="unknown"
+    assert Analyzer._queue(equity(best_bid_price=10600,upper_limit=10500))=="unknown"
+
+
 def test_missing_actual_turnover_not_silently_approximated():
     analyzer = Analyzer(Settings())
     analyze(analyzer, stocks=[equity(turnover_rials=None)])
