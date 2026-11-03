@@ -98,19 +98,47 @@ def test_second_launcher_does_not_touch_first_instance(tmp_path):
         assert all(p.poll() is None for _,_,p in calls)
     finally:first.stop();first.poll()
 
-@pytest.mark.parametrize('code', [errno.ECONNREFUSED, 10061])
-def test_free_port_accepts_posix_and_windows_refusal(monkeypatch, code):
+class ProbeSocket:
+    def __init__(self, code=None):self.code=code;self.options=[];self.address=None;self.closed=False
+    def __enter__(self):return self
+    def __exit__(self,*args):self.closed=True
+    def setsockopt(self,*args):self.options.append(args)
+    def bind(self,address):
+        self.address=address
+        if self.code is not None:raise OSError(self.code,'bind failed')
+
+
+def test_free_port_uses_bind_without_connect(monkeypatch):
     import launcher
-    def refuse(*args, **kwargs):
-        raise OSError(code, 'Connection refused')
-    monkeypatch.setattr(launcher.socket, 'create_connection', refuse)
+    probe=ProbeSocket()
+    monkeypatch.setattr(launcher.socket,'socket',lambda *args:probe)
+    def unexpected(*args,**kwargs):raise AssertionError('must not connect')
+    monkeypatch.setattr(launcher.socket,'create_connection',unexpected)
     assert launcher.port_in_use(8501) is False
+    assert probe.address==('127.0.0.1',8501) and probe.closed
+
+
+@pytest.mark.parametrize('code',[errno.EADDRINUSE,10048])
+def test_busy_port_bind_codes(monkeypatch,code):
+    import launcher
+    probe=ProbeSocket(code)
+    monkeypatch.setattr(launcher.socket,'socket',lambda *args:probe)
+    assert launcher.port_in_use(8501) is True
+    assert probe.closed
 
 
 def test_port_check_keeps_windows_permission_error_visible(monkeypatch):
     import launcher
-    def denied(*args, **kwargs):
-        raise OSError(10013, 'Permission denied')
-    monkeypatch.setattr(launcher.socket, 'create_connection', denied)
-    with pytest.raises(RuntimeError, match='10013'):
-        launcher.port_in_use(8501)
+    probe=ProbeSocket(10013)
+    monkeypatch.setattr(launcher.socket,'socket',lambda *args:probe)
+    with pytest.raises(RuntimeError,match='10013'):launcher.port_in_use(8501)
+
+
+def test_windows_probe_uses_exclusive_bind(monkeypatch):
+    import launcher
+    probe=ProbeSocket()
+    monkeypatch.setattr(launcher.os,'name','nt')
+    monkeypatch.setattr(launcher.socket,'SO_EXCLUSIVEADDRUSE',-5,raising=False)
+    monkeypatch.setattr(launcher.socket,'socket',lambda *args:probe)
+    assert launcher.port_in_use(8501) is False
+    assert probe.options==[(launcher.socket.SOL_SOCKET,-5,1)]

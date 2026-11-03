@@ -19,16 +19,21 @@ from config import ROOT,Settings
 
 
 def port_in_use(port):
+    """Probe bind availability without connecting to a possibly filtered port.
+
+    Release immediately; child startup still detects a later bind race.
+    """
     try:
-        with socket.create_connection(("127.0.0.1",port),timeout=.3):
-            return True
-    except ConnectionRefusedError:
+        with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as probe:
+            if os.name=="nt":
+                probe.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+            probe.bind(("127.0.0.1",port))
         return False
     except OSError as exc:
-        # Winsock can expose WSAECONNREFUSED as a plain OSError (10061).
-        if exc.errno in {errno.ECONNREFUSED,10061} or getattr(exc,"winerror",None)==10061:
-            return False
-        code=getattr(exc,"winerror",None) or exc.errno or type(exc).__name__
+        code=getattr(exc,"winerror",None) or exc.errno
+        if code in {errno.EADDRINUSE,10048}:
+            return True
+        code=code or type(exc).__name__
         raise RuntimeError(f"بررسی پورت محلی ممکن نشد (کد {code})؛ این پیام را برای بررسی ارسال کنید.") from exc
 
 
