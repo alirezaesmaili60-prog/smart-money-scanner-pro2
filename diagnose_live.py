@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from dataclasses import asdict
+from dataclasses import asdict,replace
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import hashlib
@@ -21,6 +21,7 @@ from config import Settings, TEHRAN
 from domain import StockSnapshot
 from enrichment import EnrichmentError, parse_closing_price_state, parse_instrument_info, parse_instrument_state
 from fetcher import market_clock_diagnostics, parse_client_types, parse_market_watch
+from source_clock import SourceClockError,clock_reference
 
 
 def windows_clock_status(*, system=None, runner=None):
@@ -70,6 +71,8 @@ async def diagnose(settings, *, transport=None, clock=None):
               "limits":{"max_data_age_seconds":settings.max_data_age_seconds,
                         "max_source_skew_seconds":settings.max_source_skew_seconds},
               "note":"Public market bodies and selected cache headers only; no environment dump or Telegram credentials."}
+    report["clock_source"]=settings.clock_source
+    references={}
     report["windows_clock_service"]=windows_clock_status()
     def check_cache_age(name):
         age=report["responses"][name].get("headers",{}).get("Age")
@@ -90,12 +93,19 @@ async def diagnose(settings, *, transport=None, clock=None):
         async def capture(name,url,headers=None):
             # A diagnostic performs one attempt per endpoint, with no retry/polling.
             at = clock()
+            started=time.monotonic()
             try:
                 response=await client.get(url,follow_redirects=False,headers=headers)
                 at=clock()
                 result={"status_code":response.status_code,"received_at":at.isoformat(),
                         "headers":{key:response.headers[key] for key in ("Date","Age","Content-Type","Retry-After") if key in response.headers},
                         "body_sha256":hashlib.sha256(response.content).hexdigest()}
+                try:
+                    reference=clock_reference(response.headers,at,settings,elapsed_seconds=time.monotonic()-started)
+                    references[name]=reference
+                    result["clock_reference"]=reference.descriptor()
+                except SourceClockError as exc:
+                    result["clock_reference_error"]=str(exc)
                 if response.headers.get("Date"):
                     try:
                         delta=(parsedate_to_datetime(response.headers["Date"])-at).total_seconds()
@@ -124,8 +134,16 @@ async def diagnose(settings, *, transport=None, clock=None):
                 except (ValueError,RuntimeError) as exc:
                     report[name+"_parse_error"]=str(exc)
         if market:
-            _,summary=market_clock_diagnostics(market,clients,market_at,settings)
+            reference=references.get("market")
+            _,summary=market_clock_diagnostics(market,clients,market_at,settings,reference_at=reference.reference_at if reference else None)
             summary["source_receipt_skew_seconds"]=abs((market_at-clients_at).total_seconds())
+            if settings.clock_source=="provider":
+                _,local_preview=market_clock_diagnostics(market,clients,market_at,settings)
+                report["market_clock_local_preview"]=local_preview
+                if not reference:
+                    report["market_clock_error"]="Provider clock could not be established; summary is a local-clock preview only"
+                elif references.get("clients") and abs(reference.offset_seconds-references["clients"].offset_seconds)>settings.max_source_skew_seconds:
+                    report["market_clock_error"]="Market/client provider clocks are inconsistent"
             report["market_clock"]=summary
         # Use the already reviewed Folad identity when available, otherwise the
         # first joined instrument. Never execute an order or signal from this data.
@@ -148,7 +166,12 @@ async def diagnose(settings, *, transport=None, clock=None):
             if text is not None:
                 try:
                     check_cache_age("instrument_info")
-                    metadata=parse_instrument_info(json.loads(text),stock,received_at,settings.max_source_skew_seconds)
+                    if "instrument_info" not in references:
+                        raise SourceClockError("Instrument-info reference clock unavailable")
+                    info_clock=references["instrument_info"]
+                    metadata=parse_instrument_info(json.loads(text),stock,info_clock.reference_at,settings.max_source_skew_seconds)
+                    if metadata.state_changed_at is not None:
+                        metadata=replace(metadata,state_changed_at=info_clock.normalize(metadata.state_changed_at))
                     report["instrument_probe"]["parsed"]=metadata_dict(metadata)
                     if metadata.instrument_type=="equity" and metadata.trading_status is None:
                         text,state_at=await capture("closing_price_info",settings.history_api_base.rstrip("/")+"/ClosingPrice/GetClosingPriceInfo/"+code,
@@ -163,10 +186,18 @@ async def diagnose(settings, *, transport=None, clock=None):
                             report["instrument_probe"]["validation_error"]="Separate instrument-state request failed; status remains unverified"
                         else:
                             check_cache_age("instrument_state" if dated else "closing_price_info")
-                            parser=parse_instrument_state if dated else parse_closing_price_state
-                            status,changed=parser(json.loads(text),code,state_at,settings.max_source_skew_seconds)
-                            report["instrument_probe"]["parsed"].update(trading_status=status,state_changed_at=changed.isoformat())
-                except EnrichmentError as exc:
+                            name="instrument_state" if dated else "closing_price_info"
+                            if name not in references:raise SourceClockError("Instrument-state reference clock unavailable")
+                            state_clock=references[name]
+                            if dated:
+                                status,changed=parse_instrument_state(json.loads(text),code,state_clock.reference_at,settings.max_source_skew_seconds)
+                            else:
+                                status,changed=parse_closing_price_state(json.loads(text),code,state_clock.reference_at,settings.max_source_skew_seconds,
+                                        allow_request_bound_placeholder=True,expected_stock=stock,max_data_age_seconds=settings.max_data_age_seconds)
+                            report["instrument_probe"]["parsed"].update(trading_status=status,
+                                        state_changed_at=state_clock.normalize(changed).isoformat() if changed is not None else None,
+                                        state_evidence="dated_event" if changed is not None else "fresh_current_quote_not_a_state_change_date")
+                except (EnrichmentError,SourceClockError) as exc:
                     report["instrument_probe"]["validation_error"]=str(exc)
                 except (ValueError,TypeError,KeyError):
                     report["instrument_probe"]["validation_error"]="Invalid instrument API JSON/schema"
@@ -177,11 +208,14 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ack-local",action="store_true")
     parser.add_argument("--output",type=Path,default=Path("live_diagnostic.json"))
+    parser.add_argument("--clock-source",choices=["local","provider"])
     args=parser.parse_args()
     if not args.ack_local:
         parser.error("Run on your own LOCAL machine only, with --ack-local")
     try:
-        report=asyncio.run(diagnose(Settings.from_env()))
+        settings=Settings.from_env()
+        if args.clock_source:settings=replace(settings,clock_source=args.clock_source)
+        report=asyncio.run(diagnose(settings))
         args.output.write_text(json.dumps(report,ensure_ascii=False,allow_nan=False,indent=2),encoding="utf-8")
         print("Diagnostic saved:",args.output.resolve())
         return 0

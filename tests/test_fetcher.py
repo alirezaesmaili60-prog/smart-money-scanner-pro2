@@ -287,3 +287,38 @@ def test_observed_full_26_column_yval_classification_does_not_invent_state():
     for yval,prefix in [('303','IRO3'),('309','IRO7')]:
         full[22]=yval;full[1]=prefix+'SYNTH001'
         assert parse_market_watch('@@'+','.join(full))['123'].instrument_type=='equity'
+
+
+def test_provider_clock_alignment_keeps_true_source_freshness_and_audit():
+    import email.utils
+    settings_ = settings(clock_source='provider',max_clock_offset_seconds=120)
+    market='@@'+market_row(clock='100110')
+    date_header=email.utils.format_datetime(NOW+timedelta(seconds=78),usegmt=True)
+    def handle(request):
+        return httpx.Response(200,text=CLIENTS if request.url.path=='/clients' else market,headers={'Date':date_header})
+    async def run():
+        fetcher=TSEFetcher(settings_,transport=httpx.MockTransport(handle),clock=lambda:NOW)
+        try:
+            snapshot=await fetcher.fetch()
+            assert len(snapshot.stocks)==1
+            assert snapshot.timestamp<NOW
+            assert snapshot.clock_info['mode']=='provider'
+            assert 78<snapshot.clock_info['offset_seconds']<81
+        finally:await fetcher.close()
+    asyncio.run(run())
+
+
+def test_inconsistent_provider_clocks_do_not_silently_align():
+    import email.utils
+    settings_ = settings(clock_source='provider',max_clock_offset_seconds=120)
+    def handle(request):
+        provider=NOW+timedelta(seconds=78 if request.url.path=='/market' else 0)
+        return httpx.Response(200,text=CLIENTS if request.url.path=='/clients' else MARKET,
+                              headers={'Date':email.utils.format_datetime(provider,usegmt=True)})
+    async def run():
+        fetcher=TSEFetcher(settings_,transport=httpx.MockTransport(handle),clock=lambda:NOW)
+        try:
+            with pytest.raises(StaleDataError,match='inconsistent'):
+                await fetcher.fetch()
+        finally:await fetcher.close()
+    asyncio.run(run())

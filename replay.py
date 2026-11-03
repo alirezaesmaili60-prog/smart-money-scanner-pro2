@@ -9,6 +9,7 @@ from analyzer import Analyzer
 from config import Settings
 from database import Database
 from recording import read_snapshots
+from source_clock import snapshot_business_time
 
 
 def replay(path: Path, output_database: Path, settings: Settings | None = None):
@@ -42,7 +43,8 @@ def replay(path: Path, output_database: Path, settings: Settings | None = None):
                 raise ValueError("Cannot mix live and synthetic recordings")
             source = snapshot.source
             result = analyzer.analyze(snapshot, now=at)
-            if source == "live" and not settings.in_trading_session(at):
+            if source == "live" and (not settings.in_trading_session(at)
+                                     or not settings.in_trading_session(snapshot_business_time(snapshot,at))):
                 for metric in result.stocks:
                     metric.eligible = False
                     metric.reason += ";outside_trading_session"

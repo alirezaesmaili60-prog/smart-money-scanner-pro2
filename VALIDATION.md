@@ -184,3 +184,19 @@ Windows, macOS and Python 3.11 execution were not directly tested here.
 
 This record verifies software behavior, not strategy profitability. There is no
 backtest or execution brokerage integration.
+
+## Optional provider clock and observed placeholder current state
+
+241 tests passed after environment recovery. Explicit provider mode aligns source
+ages using HTTP Date plus cache Age and bounded transit uncertainty; default
+local mode is unchanged. Offset/response-time bounds, inconsistent feed clocks,
+stale cache retention, request-bound placeholder identity, prior-price anchors,
+stale/future frames and source-session closing guards are tested. Snapshot clock
+descriptors persist for replay. No OS clock changes are performed.
+
+Offline replay of the latest uploaded public responses through MockTransport
+accepted the current Folad status as active without inventing a state-change
+date and yielded 627 fresh joined rows in provider mode. This is validation of
+captured responses, not a new live request or proof of trading profitability.
+No live TSETMC requests were made in the cloud. User-local runtime confirmation
+of the new optional mode remains outstanding. Uploaded captures are not published.

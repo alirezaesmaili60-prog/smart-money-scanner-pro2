@@ -23,6 +23,7 @@ from demo import demo_snapshot
 from enrichment import OfficialEnricher
 from fetcher import TSEFetcher
 from recording import append_snapshot
+from source_clock import snapshot_business_time
 
 log = logging.getLogger("tse_engine")
 UTC = timezone.utc
@@ -109,7 +110,9 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                             state["recording_file"] = str(append_snapshot(settings.recording_path, snapshot, recorded_at=analysis_at))
                         result = analyzer.analyze(snapshot, now=analysis_at)
                         # A slow acquisition can cross the configured close boundary.
-                        if not demo and not settings.in_trading_session(datetime.now(UTC)):
+                        guard_now=datetime.now(UTC)
+                        if not demo and (not settings.in_trading_session(guard_now)
+                                         or not settings.in_trading_session(snapshot_business_time(snapshot,guard_now))):
                             for metric in result.stocks:
                                 metric.eligible = False
                                 metric.reason += ";outside_trading_session"
@@ -163,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ack-local", action="store_true", help="Confirm --live is running on your own local machine")
     parser.add_argument("--cycles", type=int, help="Stop after N cycles")
     parser.add_argument("--interval", type=float, help="Polling interval in seconds")
+    parser.add_argument("--clock-source",choices=["local","provider"],help="Explicit source timestamp reference; OS clock is never changed")
     args = parser.parse_args(argv)
     if args.live and not args.ack_local:
         parser.error("--live requires --ack-local; never run live polling on a cloud worker")
@@ -173,6 +177,8 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     try:
         settings = Settings.from_env()
+        if args.clock_source:
+            settings=replace(settings,clock_source=args.clock_source)
         if not args.live and "TSE_DATABASE_PATH" not in os.environ:
             settings = replace(settings, database_path=ROOT / "tse_smart_money_demo.db")
         if args.interval is not None:

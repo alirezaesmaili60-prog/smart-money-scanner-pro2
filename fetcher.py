@@ -12,12 +12,14 @@ from email.utils import parsedate_to_datetime
 import hashlib
 import math
 import random
+import time as monotime
 from typing import Callable
 from zoneinfo import ZoneInfo
 
 import httpx
 
 from domain import EQUITY_ID_PREFIXES, MarketSnapshot, StockSnapshot
+from source_clock import SourceClockError,clock_reference
 
 TEHRAN = ZoneInfo("Asia/Tehran")
 
@@ -65,19 +67,21 @@ class OrderBookRow:
     best_ask_price: float
 
 
-def market_clock_diagnostics(market, clients, received_at, settings):
+def market_clock_diagnostics(market, clients, received_at, settings, *, reference_at=None):
     """Classify every source clock before choosing a joined snapshot timestamp.
 
     An unrelated instrument with an afternoon/future clock must not reject
     correctly timed instruments. Each included row still meets both age limits.
     """
-    local = received_at.astimezone(TEHRAN)
+    reference_at=reference_at or received_at
+    local = reference_at.astimezone(TEHRAN)
+    offset=reference_at-received_at
     eligible = {}
     ages = []
     fresh = future = stale = matched = 0
     for code, row in market.items():
         at = datetime.combine(local.date(), row.source_time, TEHRAN).astimezone(timezone.utc)
-        age = (received_at - at).total_seconds()
+        age = (reference_at - at).total_seconds()
         ages.append((at, age))
         matched += int(code in clients)
         if age < -settings.max_source_skew_seconds:
@@ -87,9 +91,11 @@ def market_clock_diagnostics(market, clients, received_at, settings):
         else:
             fresh += 1
             if code in clients:
-                eligible[code] = at
+                eligible[code] = at-offset
     latest = max(ages, default=None)
-    summary = {"received_at": received_at.isoformat(), "tehran_at_reception": local.isoformat(),
+    summary = {"received_at": received_at.isoformat(), "tehran_at_reception": received_at.astimezone(TEHRAN).isoformat(),
+               "reference_at":reference_at.isoformat(),"tehran_reference_time":local.isoformat(),
+               "clock_offset_seconds":offset.total_seconds(),
                "market_rows": len(market), "matched_rows": matched, "fresh_rows": fresh,
                "fresh_matched_rows": len(eligible), "stale_rows": stale, "future_rows": future,
                "max_heven": latest[0].astimezone(TEHRAN).strftime("%H:%M:%S") if latest else None,
@@ -264,6 +270,7 @@ class TSEFetcher:
         self._last_change: datetime | None = None
         self._cooldown_until: dict[str, datetime] = {}
         self.last_diagnostics: dict = {}
+        self._response_clocks = {}
 
     async def close(self) -> None:
         await self._client.aclose()
@@ -291,6 +298,7 @@ class TSEFetcher:
         for attempt in range(attempts):
             response = None
             try:
+                started=monotime.monotonic()
                 response = await self._client.get(url, follow_redirects=False)
                 if response.status_code in {408, 425, 429, 500, 502, 503, 504}:
                     delay = self._retry_delay(response, attempt)
@@ -304,7 +312,12 @@ class TSEFetcher:
                         await asyncio.sleep(delay)
                         continue
                 response.raise_for_status()
-                return _body(response.text), self._clock()
+                received=self._clock()
+                try:
+                    self._response_clocks[url]=clock_reference(response.headers,received,self.settings,elapsed_seconds=monotime.monotonic()-started)
+                except SourceClockError as exc:
+                    raise StaleDataError(str(exc)) from exc
+                return _body(response.text), received
             except httpx.TransportError as exc:
                 if attempt + 1 == attempts:
                     raise FetchError(f"TSETMC connection failed after {attempts} attempt(s): {type(exc).__name__}") from exc
@@ -339,7 +352,12 @@ class TSEFetcher:
 
         # HEven contains no date. These checks are intraday freshness checks,
         # not proof of the exchange's source trading date.
-        eligible, self.last_diagnostics = market_clock_diagnostics(market, clients, market_at, self.settings)
+        reference=self._response_clocks[self.settings.market_url]
+        client_reference=self._response_clocks[self.settings.client_url]
+        if abs(reference.offset_seconds-client_reference.offset_seconds)>self.settings.max_source_skew_seconds:
+            raise StaleDataError("Market/client provider clocks are inconsistent")
+        eligible, self.last_diagnostics = market_clock_diagnostics(market, clients, market_at, self.settings,reference_at=reference.reference_at)
+        self.last_diagnostics["clock_source"]=reference.mode
         if not eligible:
             if not self.last_diagnostics["matched_rows"]:
                 raise PayloadError("No matching instruments between market and client data")
@@ -372,4 +390,4 @@ class TSEFetcher:
             raise PayloadError("No fresh matching instruments between market and client data")
         return MarketSnapshot(timestamp=source_at, stocks=stocks,
                               market_received_at=market_at, clients_received_at=clients_at,
-                              source="live")
+                              source="live",clock_info=reference.descriptor())

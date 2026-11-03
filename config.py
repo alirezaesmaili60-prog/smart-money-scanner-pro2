@@ -30,6 +30,8 @@ class Settings:
     enrichment_cache_seconds: float = 30
     backoff_seconds: float = 1
     max_source_skew_seconds: float = 15
+    clock_source: str = "local"
+    max_clock_offset_seconds: float = 120.
     max_data_age_seconds: float = 90
     window_tolerance_seconds: float = 75
     buyer_power_min: float = 2
@@ -57,6 +59,10 @@ class Settings:
     outside_hours_interval_seconds: float = 300
 
     def __post_init__(self):
+        if self.clock_source not in {"local","provider"}:
+            raise ValueError("clock_source must be local or provider")
+        if not math.isfinite(self.max_clock_offset_seconds) or not 0<self.max_clock_offset_seconds<=300:
+            raise ValueError("max_clock_offset_seconds must be in (0,300]")
         for name in ("retry_attempts", "enrichment_max_per_cycle", "enrichment_concurrency",
                      "retention_days", "telegram_queue_size", "telegram_retry_attempts"):
             value = getattr(self, name)

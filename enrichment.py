@@ -14,11 +14,13 @@ import logging
 import math
 import random
 import unicodedata
+import time as monotime
 from zoneinfo import ZoneInfo
 
 import httpx
 
 from domain import EQUITY_ID_PREFIXES, MarketSnapshot, StockSnapshot
+from source_clock import SourceClockError,clock_reference
 
 TEHRAN = ZoneInfo("Asia/Tehran")
 LOGGER = logging.getLogger(__name__)
@@ -98,13 +100,45 @@ def parse_instrument_state(payload, inscode, now, future_tolerance_seconds=15):
     return ("active" if state_code == "A" else "halted"), changed_at
 
 
-def parse_closing_price_state(payload, inscode, now, future_tolerance_seconds=15):
+def parse_closing_price_state(payload, inscode, now, future_tolerance_seconds=15, *,
+                              allow_request_bound_placeholder=False, expected_stock=None,max_data_age_seconds=90):
     if not isinstance(payload,dict) or not isinstance(payload.get("closingPriceInfo"),dict):
         raise EnrichmentError("Missing closingPriceInfo object")
     info=payload["closingPriceInfo"]
-    if isinstance(info.get("insCode"),bool) or str(info.get("insCode")) != inscode:
+    raw_id=info.get("insCode")
+    placeholder=raw_id is None or (not isinstance(raw_id,bool) and str(raw_id)=="0")
+    if not placeholder and (isinstance(raw_id,bool) or str(raw_id) != inscode):
         raise EnrichmentError("Closing-price instrument identity mismatch")
-    return parse_instrument_state({"instrumentState":info.get("instrumentState")},inscode,now,future_tolerance_seconds)
+    if placeholder:
+        if (not allow_request_bound_placeholder or expected_stock is None or expected_stock.inscode!=inscode
+                or not _positive(expected_stock.previous_close)):
+            raise EnrichmentError("Placeholder identity requires verified request and market reference")
+        yesterday=info.get("priceYesterday")
+        if not _positive(yesterday) or abs(yesterday-expected_stock.previous_close)>.5:
+            raise EnrichmentError("Closing-price market reference mismatch")
+    state=info.get("instrumentState")
+    if not isinstance(state,dict):
+        raise EnrichmentError("Missing current instrument state")
+    if isinstance(state.get("dEven"),bool) or isinstance(state.get("hEven"),bool):
+        raise EnrichmentError("Invalid current-state event timestamp")
+    undated=state.get("dEven")==0 and state.get("hEven")==0
+    if placeholder or undated:
+        # The captured current-state response uses placeholder event dates. Its
+        # status is accepted only on a fresh, dated current quote, not assigned
+        # a fabricated state-change timestamp.
+        _,updated=_state_event({"dEven":info.get("finalLastDate",info.get("dEven")),
+                                "hEven":info.get("lastHEven",info.get("hEven")),"cEtaval":"FRAME"},inscode)
+        age=(now-updated).total_seconds()
+        if updated.astimezone(TEHRAN).date()!=now.astimezone(TEHRAN).date() or age>max_data_age_seconds or age < -future_tolerance_seconds:
+            raise EnrichmentError("Current-state quote timestamp is stale or future")
+    if undated:
+        if state.get("insCode") is not None and str(state["insCode"]) not in {"0",inscode}:
+            raise EnrichmentError("Instrument state identity mismatch")
+        code=state.get("cEtaval")
+        if not isinstance(code,str) or not code.strip():
+            raise EnrichmentError("Missing current instrument state code")
+        return ("active" if code.strip()=="A" else "halted"),None
+    return parse_instrument_state({"instrumentState":state},inscode,now,future_tolerance_seconds)
 
 
 def parse_instrument_info(payload: dict, stock: StockSnapshot, now: datetime,
@@ -199,6 +233,7 @@ class OfficialEnricher:
         for attempt in range(attempts):
             response = None
             try:
+                started=monotime.monotonic()
                 response = await self._client.get(url, follow_redirects=False)
                 delay = self.settings.backoff_seconds * 2 ** attempt + random.uniform(0, .5)
                 if response.status_code in {408, 425, 429, 500, 502, 503, 504}:
@@ -232,7 +267,8 @@ class OfficialEnricher:
                         raise EnrichmentError("Invalid HTTP cache age") from exc
                     if not math.isfinite(age_value) or age_value < 0 or age_value > min(30, self.settings.enrichment_cache_seconds):
                         raise EnrichmentError("Official metadata response is cached too long")
-                return response.json(), received_at
+                reference=clock_reference(response.headers,received_at,self.settings,elapsed_seconds=monotime.monotonic()-started)
+                return response.json(), received_at,reference
             except httpx.TransportError:
                 if attempt + 1 == attempts:
                     raise
@@ -242,24 +278,27 @@ class OfficialEnricher:
     async def _request(self, stock: StockSnapshot) -> _CacheEntry:
         if not stock.inscode.isdigit():
             raise EnrichmentError("Invalid instrument code")
-        payload, received_at = await self._get_json(ENDPOINT.format(stock.inscode))
-        metadata = parse_instrument_info(payload, stock, received_at, self.settings.max_source_skew_seconds)
+        payload, received_at,reference = await self._get_json(ENDPOINT.format(stock.inscode))
+        metadata = parse_instrument_info(payload, stock, reference.reference_at, self.settings.max_source_skew_seconds)
+        if metadata.state_changed_at is not None:
+            metadata=replace(metadata,state_changed_at=reference.normalize(metadata.state_changed_at))
         # Preserve validated classification even if the separate state request
         # fails. Its status remains None; old tradability is never fabricated.
         partial = _CacheEntry(metadata, received_at, received_at.astimezone(TEHRAN).date(), _symbol(stock.symbol))
         self._cache[stock.inscode] = partial
         if metadata.instrument_type == "equity" and metadata.trading_status is None:
             try:
-                state_payload,received_at=await self._get_json(CLOSING_INFO_ENDPOINT.format(stock.inscode))
+                state_payload,received_at,reference=await self._get_json(CLOSING_INFO_ENDPOINT.format(stock.inscode))
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code != 404:
                     raise
                 day=self._clock().astimezone(TEHRAN).strftime("%Y%m%d")
-                state_payload,received_at=await self._get_json(STATE_ENDPOINT.format(stock.inscode,day))
-                status,changed=parse_instrument_state(state_payload,stock.inscode,received_at,self.settings.max_source_skew_seconds)
+                state_payload,received_at,reference=await self._get_json(STATE_ENDPOINT.format(stock.inscode,day))
+                status,changed=parse_instrument_state(state_payload,stock.inscode,reference.reference_at,self.settings.max_source_skew_seconds)
             else:
-                status,changed=parse_closing_price_state(state_payload,stock.inscode,received_at,self.settings.max_source_skew_seconds)
-            metadata = replace(metadata,trading_status=status,state_changed_at=changed)
+                status,changed=parse_closing_price_state(state_payload,stock.inscode,reference.reference_at,self.settings.max_source_skew_seconds,
+                            allow_request_bound_placeholder=True,expected_stock=stock,max_data_age_seconds=self.settings.max_data_age_seconds)
+            metadata = replace(metadata,trading_status=status,state_changed_at=reference.normalize(changed) if changed is not None else None)
         return _CacheEntry(metadata,received_at,received_at.astimezone(TEHRAN).date(),_symbol(stock.symbol))
 
     async def enrich(self, snapshot: MarketSnapshot) -> MarketSnapshot:
@@ -304,7 +343,7 @@ class OfficialEnricher:
                 except (httpx.HTTPError, ValueError, TypeError, OverflowError) as exc:
                     self.error_count += 1
                     self.last_error_count += 1
-                    if isinstance(exc, EnrichmentError):
+                    if isinstance(exc, (EnrichmentError,SourceClockError)):
                         reason = str(exc)  # Parser errors contain fixed public descriptions only.
                     elif isinstance(exc, httpx.HTTPStatusError):
                         reason = f"HTTP {exc.response.status_code}"

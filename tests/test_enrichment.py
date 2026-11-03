@@ -329,3 +329,31 @@ def test_bad_current_state_never_falls_back_to_older_active_history():
 def test_current_state_cannot_belong_to_another_instrument():
     with pytest.raises(EnrichmentError,match='identity mismatch'):
         parse_closing_price_state({'closingPriceInfo':{'insCode':'456','instrumentState':{'dEven':20261031,'hEven':90000,'cEtaval':'A'}}},'123',NOW)
+
+
+def placeholder_quote():
+    return {'closingPriceInfo':{'insCode':'0','priceYesterday':100000,'finalLastDate':20261102,'lastHEven':100000,
+                               'instrumentState':{'insCode':None,'dEven':0,'hEven':0,'cEtaval':'A '}}}
+
+
+def test_observed_placeholder_current_state_needs_request_and_market_binding():
+    data=placeholder_quote()
+    with pytest.raises(EnrichmentError,match='verified request'):
+        parse_closing_price_state(data,'123',NOW)
+    status,changed=parse_closing_price_state(data,'123',NOW,allow_request_bound_placeholder=True,expected_stock=stock())
+    assert status=='active' and changed is None
+
+
+@pytest.mark.parametrize('change',[{'priceYesterday':99999},{'lastHEven':110000},{'lastHEven':95000},{'finalLastDate':20261031}])
+def test_placeholder_state_bad_anchor_or_freshness_does_not_activate(change):
+    data=placeholder_quote();data['closingPriceInfo'].update(change)
+    with pytest.raises(EnrichmentError):
+        parse_closing_price_state(data,'123',NOW,allow_request_bound_placeholder=True,expected_stock=stock())
+
+
+def test_placeholder_current_halt_and_foreign_state_identity():
+    data=placeholder_quote();data['closingPriceInfo']['instrumentState']['cEtaval']='IS'
+    assert parse_closing_price_state(data,'123',NOW,allow_request_bound_placeholder=True,expected_stock=stock())[0]=='halted'
+    data['closingPriceInfo']['instrumentState']['insCode']='456'
+    with pytest.raises(EnrichmentError,match='identity mismatch'):
+        parse_closing_price_state(data,'123',NOW,allow_request_bound_placeholder=True,expected_stock=stock())

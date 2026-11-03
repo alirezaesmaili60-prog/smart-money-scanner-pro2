@@ -38,3 +38,4 @@ class MarketSnapshot:
     market_received_at: datetime
     clients_received_at: datetime
     source: str = "live"
+    clock_info: dict | None = None
