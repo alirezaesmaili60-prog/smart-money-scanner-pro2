@@ -187,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
         async def launch():
             stop = asyncio.Event()
             loop = asyncio.get_running_loop()
+            if os.name=="nt" and hasattr(signal,"SIGBREAK"):
+                signal.signal(signal.SIGBREAK,lambda *_:loop.call_soon_threadsafe(stop.set))
             for event in (signal.SIGINT, signal.SIGTERM):
                 try:
                     loop.add_signal_handler(event, stop.set)

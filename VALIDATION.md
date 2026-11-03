@@ -200,3 +200,11 @@ date and yielded 627 fresh joined rows in provider mode. This is validation of
 captured responses, not a new live request or proof of trading profitability.
 No live TSETMC requests were made in the cloud. User-local runtime confirmation
 of the new optional mode remains outstanding. Uploaded captures are not published.
+
+## Windows desktop launcher
+
+- `START_WINDOWS.cmd` prepares the local virtual environment and opens the Tk launcher without PowerShell commands or execution-policy changes.
+- Automated coverage: owned-process lifecycle, busy port/database refusal, partial startup cleanup, readiness timeout, and launcher locking.
+- Full suite: 247 tests passed; pip check passed.
+- Linux integration: two synthetic demo start/stop cycles with a loopback-only dashboard; stock rows increased from 4 to 8 while signals remained 3; both owned services stopped each time.
+- Native Windows CMD, Tk rendering and CTRL_BREAK handling require local Windows verification; no real TSETMC calls were made during these checks.

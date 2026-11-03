@@ -55,6 +55,10 @@ st.title("پایش محلی ورود پول حقیقی")
 st.caption("مبالغ: تومان | زمان نمایش: تهران | امتیاز قاعده‌محور، بدون تضمین بازده")
 
 settings = Settings.from_env()
+guide_path=Path(__file__).resolve().parent/"OUTPUT_GUIDE_FA.md"
+if guide_path.is_file():
+    with st.expander("راهنمای فیلدها و خروجی برنامه"):
+        st.markdown(guide_path.read_text(encoding="utf-8"))
 with st.sidebar:
     st.subheader("اجرای محلی")
     st.caption("دریافت داده بازار فقط در فرایند مستقل موتور انجام می‌شود؛ این صفحه صرفاً داده‌های محلی را بازخوانی می‌کند.")
@@ -78,11 +82,11 @@ def render() -> None:
         st.write("منبع:", source)
         st.write("وضعیت:", status.get("state", "نامشخص"))
         success = status.get("last_success") or status.get("last_snapshot") or status.get("timestamp")
-        st.write("آخرین دریافت موفق (تهران):", local_time(success))
-        parsed = pd.to_datetime(success, utc=True, errors="coerce")
+        st.write("آخرین چرخه موفق (تهران):", local_time(success))
+        parsed = pd.to_datetime(status.get("last_snapshot") or success, utc=True, errors="coerce")
         if pd.notna(parsed):
             age = (datetime.now(timezone.utc) - parsed.to_pydatetime()).total_seconds()
-            st.write("سن داده (ثانیه):", max(0, round(age)))
+            st.write("سن snapshot (ثانیه):", max(0, round(age)))
             if age > settings.max_data_age_seconds:
                 st.error("داده کهنه است؛ موتور نباید سیگنال تازه صادر کند.")
         else:
