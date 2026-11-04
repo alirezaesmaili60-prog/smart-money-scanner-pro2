@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import errno
+import math
 import os
 from pathlib import Path
 import signal
@@ -73,11 +74,14 @@ class LocalLauncher:
     def log_folder(self):
         return self.root/".runtime"
 
-    def start(self,*,live=True,clock_source="provider"):
+    def start(self,*,live=True,clock_source="provider",entry_order_tomans=None):
         if self.state not in {"idle","error"}:
             raise RuntimeError("برنامه از قبل در حال اجرا یا توقف است.")
         if clock_source not in {"local","provider"}:
             raise ValueError("Invalid clock source")
+        if entry_order_tomans is not None and (isinstance(entry_order_tomans,bool)
+                or not isinstance(entry_order_tomans,(int,float)) or not math.isfinite(entry_order_tomans) or entry_order_tomans<=0):
+            raise ValueError("مبلغ سفارش مرجع باید عدد مثبت و محدود باشد.")
         self.error=None
         try:
             self.log_folder.mkdir(parents=True,exist_ok=True)
@@ -103,6 +107,8 @@ class LocalLauncher:
                 log=(self.log_folder/f"launcher_{role}.log").open("ab",buffering=0)
                 self._logs.append(log)
                 kwargs={"cwd":str(self.root),"stdout":log,"stderr":subprocess.STDOUT,"stdin":subprocess.DEVNULL}
+                if entry_order_tomans is not None:
+                    kwargs["env"]=dict(os.environ,TSE_ENTRY_ORDER_TOMANS=str(entry_order_tomans))
                 if os.name=="nt":kwargs["creationflags"]=subprocess.CREATE_NEW_PROCESS_GROUP
                 process=self.popen(command,**kwargs)
                 setattr(self,role,process)
@@ -167,8 +173,8 @@ def main():
     manager=LocalLauncher()
     root=tk.Tk()
     root.title("راه‌انداز محلی پایش ورود پول")
-    root.geometry("620x370")
-    root.minsize(540,340)
+    root.geometry("660x450")
+    root.minsize(600,430)
     frame=ttk.Frame(root,padding=20)
     frame.pack(fill="both",expand=True)
     ttk.Label(frame,text="پایش محلی ورود پول حقیقی",font=("Segoe UI",16)).pack(anchor="e",pady=(0,8))
@@ -179,6 +185,12 @@ def main():
     live_button.pack(anchor="e",pady=(14,4))
     clock_button=ttk.Checkbutton(frame,text="مرجع زمان منبع API برای کنترل تازگی داده",variable=provider)
     clock_button.pack(anchor="e",pady=4)
+    budget=tk.StringVar(value=f"{manager.settings.entry_order_tomans:.0f}")
+    budget_row=ttk.Frame(frame);budget_row.pack(fill="x",pady=(8,0))
+    ttk.Label(budget_row,text="مبلغ سفارش مرجع برای سنجش نقدشوندگی (تومان)").pack(side="right")
+    budget_entry=ttk.Entry(budget_row,textvariable=budget,width=18,justify="right")
+    budget_entry.pack(side="right",padx=8)
+    ttk.Label(frame,text="این عدد فقط فرض ارزیابی است؛ برنامه هیچ سفارشی ثبت نمی‌کند.").pack(anchor="e",pady=(4,0))
     status=tk.StringVar(value="برای اجرا دکمه شروع را بزنید.")
     ttk.Label(frame,textvariable=status,wraplength=550,justify="right").pack(anchor="e",pady=16)
     controls=ttk.Frame(frame);controls.pack(fill="x")
@@ -188,8 +200,11 @@ def main():
     def start():
         nonlocal opened
         opened=False
-        try:manager.start(live=live.get(),clock_source="provider" if provider.get() else "local")
-        except RuntimeError:messagebox.showerror("راه‌اندازی",manager.error)
+        try:
+            amount=float(budget.get().replace(",","").replace("٬","").strip())
+            manager.start(live=live.get(),clock_source="provider" if provider.get() else "local",entry_order_tomans=amount)
+        except (RuntimeError,ValueError) as exc:
+            messagebox.showerror("راه‌اندازی",str(exc) if isinstance(exc,RuntimeError) else "مبلغ سفارش مرجع را به تومان و به صورت عدد مثبت وارد کنید.")
 
     def stop():
         manager.error=None
@@ -222,6 +237,7 @@ def main():
         start_button.configure(state="disabled" if active or closing else "normal")
         live_button.configure(state="disabled" if active else "normal")
         clock_button.configure(state="disabled" if active else "normal")
+        budget_entry.configure(state="disabled" if active else "normal")
         stop_button.configure(state="normal" if state in {"starting","running"} else "disabled")
         if state=="running" and not opened and not closing:
             webbrowser.open(manager.url);opened=True

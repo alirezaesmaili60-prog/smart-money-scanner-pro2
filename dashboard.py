@@ -11,7 +11,7 @@ import streamlit as st
 
 from config import Settings
 from database import Database
-from feature_view import expand_context, ESSENTIAL_COLUMNS, DAILY_COLUMNS, SAME_TIME_COLUMNS, STATUS_LABELS, REASON_LABELS
+from feature_view import expand_context, ESSENTIAL_COLUMNS, DAILY_COLUMNS, SAME_TIME_COLUMNS, STATUS_LABELS, REASON_LABELS, ENTRY_COLUMNS, ENTRY_STATUS_LABELS, ENTRY_REASON_LABELS
 
 
 def latest_batch(rows: list[dict]) -> pd.DataFrame:
@@ -43,9 +43,10 @@ def show_table(frame: pd.DataFrame, columns: dict[str, str], *, ranking: bool = 
         st.info("هنوز داده‌ای ثبت نشده است. موتور را در یک ترمینال جداگانه اجرا کنید.")
         return
     visible = frame[[key for key in columns if key in frame]].copy()
-    if "timestamp" in visible:
-        visible["timestamp"] = visible["timestamp"].map(local_time)
+    for name in ("timestamp","entry.asof","entry.assessed_at"):
+        if name in visible:visible[name]=visible[name].map(local_time)
     translations={
+        "entry.status":ENTRY_STATUS_LABELS,
         "history_status":{"ready":"آماده","pending":"در انتظار دریافت","unavailable":"ناموجود",
                           "insufficient":"کمتر از ۳۰ جلسه","stale":"سابقه قدیمی","invalid":"نامعتبر"},
         "transfer_risk":{"high":"هشدار قوی الگو","caution":"نیاز به احتیاط",
@@ -60,6 +61,9 @@ def show_table(frame: pd.DataFrame, columns: dict[str, str], *, ranking: bool = 
     for name in status_columns & set(visible.columns):
         if name in translations:continue
         visible[name]=visible[name].map(lambda value:"بررسی نشده" if pd.isna(value) else STATUS_LABELS.get(value,value))
+    if "entry.reasons" in visible:
+        visible["entry.reasons"]=visible["entry.reasons"].map(lambda value:
+            "بررسی نشده" if pd.isna(value) else "؛ ".join(ENTRY_REASON_LABELS.get(x,x) for x in str(value).split(";")))
     if "level_one_reasons" in visible:
         visible["level_one_reasons"]=visible["level_one_reasons"].map(lambda value:
             "بررسی نشده" if pd.isna(value) else "؛ ".join(REASON_LABELS.get(x,x) for x in str(value).split(";")))
@@ -111,7 +115,15 @@ def lifecycle_reason(value):
 
 
 def lifecycle_table(rows,*,events=False):
-    frame=pd.DataFrame(rows)
+    enriched=[]
+    for row in rows:
+        value=dict(row)
+        try:
+            evidence=json.loads(value.get("evidence_json") or "{}")
+            if isinstance(evidence,dict):value["entry_quality_json"]=evidence.get("entry_quality_json")
+        except (ValueError,TypeError):pass
+        enriched.append(value)
+    frame=expand_context(pd.DataFrame(enriched))
     if frame.empty:
         st.info("هنوز رویدادی برای چرخه عمر سیگنال ثبت نشده است؛ سابقه صدور اولیه جدا حفظ می‌شود.")
         return
@@ -119,8 +131,11 @@ def lifecycle_table(rows,*,events=False):
              "state":"وضعیت","previous_state":"وضعیت قبلی","reason":"علت",
              "trigger_price":"قیمت مشاهده‌شده (ریال)","level_one_confirmation":"تأیید سطح ۱",
              "last_observed_at":"آخرین مشاهده (تهران)","timestamp":"آخرین بررسی (تهران)",
-             "state_timestamp":"زمان تغییر وضعیت (تهران)","alert_status":"ارسال هشدار"}
+             "state_timestamp":"زمان تغییر وضعیت (تهران)","alert_status":"ارسال هشدار",
+             "entry.entry_score":"امتیاز کیفیت ورود (۰–۱۰۰)","entry.status":"وضعیت بررسی ورود"}
     if events:columns["timestamp"]="زمان رویداد (تهران)"
+    if "entry.status" in frame:
+        frame["entry.status"]=frame["entry.status"].map(lambda value:ENTRY_STATUS_LABELS.get(value,value))
     if not events and "last_observed_at" in frame:
         stamps=pd.to_datetime(frame["last_observed_at"],utc=True,errors="coerce")
         frame["observed_age_seconds"]=(datetime.now(timezone.utc)-stamps).dt.total_seconds().clip(lower=0).round()
@@ -229,6 +244,10 @@ lifecycle_guide=Path(__file__).resolve().parent/"docs"/"SIGNAL_LIFECYCLE_FA.md"
 if lifecycle_guide.is_file():
     with st.expander("راهنمای چرخه عمر و ارزیابی سیگنال‌ها"):
         st.markdown(lifecycle_guide.read_text(encoding="utf-8"))
+entry_guide=Path(__file__).resolve().parent/"docs"/"ENTRY_QUALITY_FA.md"
+if entry_guide.is_file():
+    with st.expander("راهنمای VWAP، نقدشوندگی و کیفیت نقطه ورود"):
+        st.markdown(entry_guide.read_text(encoding="utf-8"))
 with st.sidebar:
     st.subheader("اجرای محلی")
     st.caption("دریافت داده بازار فقط در فرایند مستقل موتور انجام می‌شود؛ این صفحه صرفاً داده‌های محلی را بازخوانی می‌کند.")
@@ -297,9 +316,9 @@ def render() -> None:
 
     stocks=expand_context(stocks)
     signals=expand_context(signals)
-    sector_tab, stock_tab, signal_tab, essential_tab, daily_tab, same_time_tab, lifecycle_tab, evaluation_tab = st.tabs([
+    sector_tab, stock_tab, signal_tab, essential_tab, daily_tab, same_time_tab, lifecycle_tab, evaluation_tab, entry_tab = st.tabs([
         "ورود پول صنایع", "رتبه‌بندی نمادها", "تاریخچه سیگنال‌ها", "شاخص‌های ضروری", "تداوم چندروزه", "حجم هم‌ساعت",
-        "وضعیت جاری سیگنال‌ها", "ارزیابی سیگنال‌ها"])
+        "وضعیت جاری سیگنال‌ها", "ارزیابی سیگنال‌ها", "کیفیت نقطه ورود"])
     st.caption("جدول‌ها آخرین snapshot ذخیره‌شده را نشان می‌دهند؛ ثبت تاریخی، تأیید تازگی یا اعتبار معاملاتی فعلی نیست.")
     with sector_tab:
         st.subheader("صنایع با بیشترین ورود پول")
@@ -317,7 +336,8 @@ def render() -> None:
             stocks = stocks.sort_values("net_real_inflow", ascending=False)
         show_table(stocks, {
             "symbol": "نماد", "sector_name": "صنعت", "sector_code": "کد صنعت",
-            "level_one_confirmation": "تأیید سطح ۱", "smart_score": "امتیاز", "net_real_inflow": "برآورد ورود پول روزانه",
+            "level_one_confirmation": "تأیید سطح ۱", "smart_score": "امتیاز",
+            "entry.entry_score":"امتیاز کیفیت ورود (۰–۱۰۰)","entry.status":"وضعیت بررسی ورود", "net_real_inflow": "برآورد ورود پول روزانه",
             "inflow_5m": "ورود پول ۵ دقیقه", "inflow_10m": "ورود پول ۱۰ دقیقه",
             "buyer_power": "قدرت خریدار", "per_capita_buy": "سرانه خرید (تومان)",
             "volume_ratio": "حجم / حجم مبنا", "last_price": "آخرین قیمت (ریال)",
@@ -335,6 +355,7 @@ def render() -> None:
         show_table(signals, {
             "timestamp": "زمان تهران", "symbol": "نماد", "sector_code": "کد صنعت",
             "trigger_price": "قیمت محرک (ریال)", "smart_score": "امتیاز",
+            "entry.entry_score":"امتیاز کیفیت ورود (۰–۱۰۰)","entry.status":"وضعیت بررسی ورود",
             "buyer_power": "قدرت خریدار", "per_capita_buy": "سرانه خرید (تومان)",
             "volume_ratio": "حجم / حجم مبنا", "net_real_inflow": "ورود پول (تومان)",
             "level_one_confirmation": "تأیید سطح ۱", "level_one_reasons": "علت تأیید سطح ۱",
@@ -372,6 +393,14 @@ def render() -> None:
             lifecycle_table(signal_events,events=True)
     with evaluation_tab:
         render_evaluation(view_settings,status)
+
+    with entry_tab:
+        st.subheader("VWAP، فاصله سفارش‌ها و نقدشوندگی نسبت به مبلغ مرجع")
+        st.caption("این امتیاز قاعده‌محور مستقل از امتیاز ورود پول و تأیید سطح ۱ است؛ احتمال سود یا دستور خرید نیست. شرایط قبلی صدور سیگنال حفظ شده‌اند و حمایت/مقاومت هنوز در این بررسی وجود ندارد.")
+        st.info("مبلغ مرجع از راه‌انداز قابل انتخاب است و در هر ردیف حفظ می‌شود؛ پیش‌فرض ۱۰۰ میلیون تومان صرفاً فرض محاسبه ظرفیت است و توصیه مبلغ خرید نیست. ارزش بهترین عرضه فقط یک ردیفِ یک لحظه از تابلوست و اجرای سفارش را تضمین نمی‌کند.")
+        st.caption("امتیاز نهایی فقط با داده کامل و معتبر نمایش داده می‌شود؛ امتیاز اجزای موجود با پوشش ناقص به ۱۰۰ تبدیل نمی‌شود. نسبت‌های مشارکت به صورت کسرند؛ ۰٫۰۱ یعنی ۱٪. هر ۱۰۰ واحد پایه فاصله سفارش‌ها برابر ۱٪ است.")
+        st.caption("حتی با امتیاز بالا، وضعیت «احتیاط» یعنی دست‌کم یکی از حدود مرجع حجم سفارش، فاصله قیمت یا عرضه برقرار نیست. این هشدار با امتیازهای دیگر جبران نمی‌شود.")
+        show_table(stocks,ENTRY_COLUMNS)
 
 
 render()

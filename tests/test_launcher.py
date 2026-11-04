@@ -142,3 +142,22 @@ def test_windows_probe_uses_exclusive_bind(monkeypatch):
     monkeypatch.setattr(launcher.socket,'socket',lambda *args:probe)
     assert launcher.port_in_use(8501) is False
     assert probe.options==[(launcher.socket.SOL_SOCKET,-5,1)]
+
+
+def test_reference_budget_reaches_both_owned_processes_without_mutating_parent(tmp_path,monkeypatch):
+    monkeypatch.setenv('TSE_ENTRY_ORDER_TOMANS','100000000')
+    import os
+    launch,calls=manager(tmp_path)
+    try:
+        launch.start(entry_order_tomans=20_000_000)
+        assert len(calls)==2
+        assert all(kwargs['env']['TSE_ENTRY_ORDER_TOMANS']=='20000000' for _,kwargs,_ in calls)
+        assert os.environ['TSE_ENTRY_ORDER_TOMANS']=='100000000'
+    finally:launch.stop();launch.poll()
+
+
+@pytest.mark.parametrize('amount',[0,-1,True,float('nan'),float('inf'),'100'])
+def test_bad_reference_budget_spawns_no_processes(tmp_path,amount):
+    launch,calls=manager(tmp_path)
+    with pytest.raises(ValueError):launch.start(entry_order_tomans=amount)
+    assert calls==[]

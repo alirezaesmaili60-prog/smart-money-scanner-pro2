@@ -237,3 +237,13 @@ of the new optional mode remains outstanding. Uploaded captures are not publishe
 - Eight dashboard tabs render; reports are explicitly requested, bound to their source and assumptions, and downloadable asJSON. Empty/pending/skipped outcomes are not zero returns.
 - Outcome history is reused from existing locally fetched completed-day responses. Evaluation opens databases read-only and has no network acquisition.
 - No GitHub push/environment publication, live TSETMC/Telegram call or native Windows execution was performed in this step. These checks do not demonstrate profit, fillability, statistical confidence, genuine unseenOOS or a calibrated false-signal rate.
+
+
+## VWAP, spread and independent entry quality (draft)
+
+- Full suite: 419 tests passed; pip check and whitespace checks passed.
+- Tests cover actualsessionturnover/volume VWAP, rial/toman/basis-point units, bestquote invalid/crossed/empty handling, explicitorderbudget capacities, full vs partial coverage, high numeric scores with uncompensated capacity warnings, extreme values and valid parameter bounds.
+- Integration confirms unchanged original smart score/eligibility, frozen entry context in initial signals and lifecycle events, nullable legacy migration, alert formatting, nine dashboard tabs, and launcher budget propagation toownedchildren withoutmutatingtheparentenvironment.
+- Individual source freshness is checked directly against analysis time; batch/source age allowances cannot accumulate intoa complete entry score. Legacy snapshots missing individual clocks remain unavailable.
+- The budget is an editable nominal assumption beforefees. Best-level depth is a snapshot, not guaranteed full-book fillability. No calibrated return probability, support/resistance structure, stoploss or automaticorder was added.
+- No real TSETMC/Telegram request or GitHub/environment publication occurred. Native Windows Tk rendering remains untested in this Linux environment; process/budget and offline engine/dashboard paths were tested.

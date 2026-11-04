@@ -45,18 +45,83 @@ SAME_TIME_COLUMNS={'symbol':'نماد','same_time.same_time_status':'وضعیت 
     'same_time.same_time_confirmation':'تأیید حجم هم‌ساعت','level_one_confirmation':'تأیید سطح ۱','timestamp':'زمان تهران'}
 
 
+ENTRY_COLUMNS={
+    'symbol':'نماد','sector_name':'صنعت','smart_score':'امتیاز ورود پول',
+    'entry.entry_score':'امتیاز کیفیت ورود (۰–۱۰۰)','entry.status':'وضعیت بررسی ورود',
+    'entry.limits_passed':'رعایت همه حدود مرجع',
+    'entry.coverage_weight':'پوشش داده از ۱۰۰','entry.available_points':'امتیاز اجزای موجود؛ غیرنهایی',
+    'entry.reference_order_tomans':'مبلغ مرجع سفارش (تومان)',
+    'last_price':'آخرین قیمت (ریال)','entry.vwap_rials':'VWAP جلسه (ریال)',
+    'entry.vwap_deviation_percent':'فاصله قیمت از VWAP ٪','entry.spread_rials':'فاصله خریدوفروش (ریال)',
+    'entry.spread_bps':'فاصله خریدوفروش (واحد پایه)',
+    'entry.average_turnover_30d':'میانگین ارزش ۳۰ جلسه (تومان)',
+    'entry.turnover_5m':'ارزش معاملات ۵ دقیقه (تومان)',
+    'entry.daily_participation_ratio':'سفارش / میانگین ارزش روزانه',
+    'entry.window_participation_ratio':'سفارش / ارزش ۵ دقیقه',
+    'entry.best_ask_value_tomans':'ارزش بهترین عرضه (تومان)',
+    'entry.ask_coverage_ratio':'بهترین عرضه / مبلغ مرجع',
+    'entry.estimated_order_shares':'تعداد سهم تخمینی مبلغ مرجع',
+    'entry.component.vwap.points':'امتیاز VWAP (از ۳۰)',
+    'entry.component.spread.points':'امتیاز فاصله سفارش‌ها (از ۳۰)',
+    'entry.component.daily_liquidity.points':'امتیاز نقدشوندگی روزانه (از ۱۵)',
+    'entry.component.window_liquidity.points':'امتیاز نقدشوندگی ۵ دقیقه (از ۱۵)',
+    'entry.component.ask_depth.points':'امتیاز عرضه بهترین ردیف (از ۱۰)',
+    'entry.reasons':'علت بررسی ورود','entry.asof':'زمان داده ورود (تهران)',
+    'entry.assessed_at':'زمان محاسبه ورود (تهران)','entry.source_age_seconds':'سن داده هنگام محاسبه (ثانیه)',
+    'timestamp':'زمان تهران'}
+ENTRY_STATUS_LABELS={'caution':'احتیاط؛ خارج از حدود مرجع','ready':'محاسبه کامل','partial':'پوشش ناقص؛ امتیاز نهایی نامشخص',
+    'unavailable':'اطلاعات لازم ناموجود','blocked':'مانع ورود مشاهده شد','invalid':'داده نامعتبر',
+    'not_assessed':'بررسی نشده'}
+ENTRY_REASON_LABELS={
+    'invalid_live_data':'کیفیت داده زنده تأیید نشده',
+    'instrument_unverified':'نوع ابزار تأیید نشده','observed_not_tradable':'نماد مجاز به معامله نیست',
+    'tradability_unverified':'وضعیت معامله تأیید نشده','locked_buy_queue':'صف خرید قفل‌شده',
+    'queue_unknown':'وضعیت صف نامشخص','invalid_session_values':'مقادیر جلسه نامعتبر',
+    'session_trades_unavailable':'حجم و ارزش معامله معتبر موجود نیست',
+    'session_vwap_unavailable':'VWAP جلسه قابل محاسبه نیست','nonfinite_result':'نتیجه عددی نامعتبر',
+    'far_from_vwap':'فاصله زیاد قیمت از VWAP','invalid_book_values':'اطلاعات سفارش‌ها نامعتبر',
+    'two_sided_book_unavailable':'خریدوفروش دوطرفه معتبر موجود نیست',
+    'executable_ask_unavailable':'عرضه معتبر قابل بررسی نیست','crossed_book':'قیمت خرید بالاتر از فروش؛ تابلو ناسازگار',
+    'price_limit_unavailable':'سقف مجاز قیمت نامشخص','quote_above_upper_limit':'سفارش بالاتر از سقف مجاز',
+    'wide_spread':'فاصله خریدوفروش زیاد','insufficient_top_ask_depth':'عرضه بهترین ردیف کمتر از مبلغ مرجع',
+    'daily_turnover_history_unavailable':'سابقه معتبر ارزش معاملات روزانه موجود نیست',
+    'large_relative_to_daily_turnover':'مبلغ مرجع نسبت به ارزش روزانه زیاد است',
+    'recent_turnover_unavailable':'ارزش معاملات ۵ دقیقه معتبر موجود نیست',
+    'window_turnover_exceeds_session':'ارزش بازه از کل جلسه بیشتر است',
+    'large_relative_to_recent_turnover':'مبلغ مرجع نسبت به ارزش ۵ دقیقه زیاد است',
+    'near_vwap':'قیمت نزدیک VWAP','spread_within_limit':'فاصله سفارش‌ها در حد بررسی',
+    'reference_order_within_best_ask':'بهترین عرضه مبلغ مرجع را پوشش می‌دهد',
+    'daily_participation_within_limit':'سهم مبلغ مرجع از ارزش روزانه در حد بررسی',
+    'window_participation_within_limit':'سهم مبلغ مرجع از ارزش ۵ دقیقه در حد بررسی',
+    'unavailable':'ناموجود','history_unavailable':'سابقه ناموجود'}
+
+
 def expand_context(frame):
     if frame.empty:return frame.copy()
     records=[]
     for row in frame.to_dict('records'):
-        for column,prefix in (('essential_json','essential'),('daily_context_json','daily'),('same_time_json','same_time')):
+        for column,prefix in (('essential_json','essential'),('daily_context_json','daily'),('same_time_json','same_time'),('entry_quality_json','entry')):
             status_key=prefix+'.'+('same_time_status' if prefix=='same_time' else 'status')
             row[status_key]='not_assessed'
+            if prefix=='entry':
+                for name in ENTRY_COLUMNS:
+                    if name.startswith('entry.') and name!=status_key:row[name]=None
             try:
                 raw=row.get(column)
                 values=json.loads(raw) if isinstance(raw,str) else {}
                 if isinstance(values,dict):
                     row.update({prefix+'.'+key:value for key,value in values.items() if not isinstance(value,(dict,list))})
+                    if prefix=='entry':
+                        reasons=values.get('reasons')
+                        if isinstance(reasons,list):row['entry.reasons']=';'.join(str(reason) for reason in reasons)
+                        components=values.get('components')
+                        if isinstance(components,dict):
+                            for name,component in components.items():
+                                if isinstance(component,dict):
+                                    row.update({'entry.component.'+name+'.'+key:value for key,value in component.items()
+                                                if not isinstance(value,(dict,list))})
+                elif prefix=='entry' and raw is not None:
+                    row[status_key]='invalid'
             except (ValueError,TypeError):row[status_key]='invalid'
         records.append(row)
     return pd.DataFrame(records,index=frame.index)
@@ -89,3 +154,7 @@ REASON_LABELS={
     'nonnegative_price_5m':'قیمت ۵ دقیقه بدون افت','positive_multiday':'تداوم مثبت چندروزه',
     'same_time_volume':'حجم هم‌ساعت تأیید','no_transfer_pattern_flag':'بدون هشدار این الگوی انتقال',
     'outside_trading_session':'خارج از ساعت معاملات','not_assessed':'بررسی نشده'}
+
+ENTRY_REASON_LABELS.update({'stale_symbol_data':'داده خود نماد کهنه است','future_symbol_data':'زمان نماد بیش از حد جلوست',
+                          'symbol_clock_unavailable':'زمان مستقل نماد نامشخص است',
+                          'outside_trading_session':'خارج از ساعت معاملات'})

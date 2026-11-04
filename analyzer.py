@@ -25,6 +25,7 @@ from domain import MarketSnapshot, StockSnapshot
 from signal_quality import assess
 from level_one import LevelOne
 from confirmation import confirm_level_one
+from entry_quality import assess_entry
 
 TEHRAN = ZoneInfo("Asia/Tehran")
 UTC = timezone.utc
@@ -71,6 +72,7 @@ class StockMetric:
     same_time_json: str | None = None
     level_one_confirmation: str = "insufficient_data"
     level_one_reasons: str = "not_assessed"
+    entry_quality_json: str | None = None
 
 
 @dataclass
@@ -184,7 +186,7 @@ class Analyzer:
                 turnover = difference / 10
         return inflow, turnover
 
-    def _metric(self, stock: StockSnapshot, timestamp: datetime, shared_errors: list[str]) -> StockMetric:
+    def _metric(self, stock: StockSnapshot, timestamp: datetime, shared_errors: list[str], *, analysis_now: datetime | None = None) -> StockMetric:
         quality = list(shared_errors)
         quantities = (stock.total_volume, stock.real_buy_volume, stock.real_sell_volume)
         counts = (stock.real_buy_count, stock.real_sell_count)
@@ -268,6 +270,19 @@ class Analyzer:
         assessment=assess(stock,valid=valid and not quality)
         confirmation,reasons=confirm_level_one(essential,daily,same_time,quality_ok=not quality,
                                                settings=self.settings,transfer_risk=assessment.transfer_risk)
+        entry_now=analysis_now or timestamp
+        entry_age=(entry_now-symbol_timestamp).total_seconds()
+        entry_fresh=-self.settings.max_source_skew_seconds <= entry_age <= self.settings.max_data_age_seconds
+        entry=assess_entry(stock,timestamp=symbol_timestamp,quality_ok=valid and not quality and entry_fresh,
+                           queue_status=queue,turnover_5m=turnover_5m,settings=self.settings)
+        entry.update(assessed_at=entry_now.isoformat(),source_age_seconds=entry_age,
+                     clock_basis="symbol_source" if stock.source_timestamp is not None else "snapshot_fallback")
+        if not entry_fresh:
+            entry.update(status="invalid",entry_score=None,limits_passed=None)
+            entry["reasons"].append("stale_symbol_data" if entry_age>self.settings.max_data_age_seconds else "future_symbol_data")
+        elif stock.source_timestamp is None and valid and not quality:
+            entry.update(status="unavailable",entry_score=None,limits_passed=None)
+            entry["reasons"].append("symbol_clock_unavailable")
         return StockMetric(
             timestamp=timestamp, inscode=stock.inscode, symbol=stock.symbol,
             sector_code=stock.sector_code, sector_name=stock.sector_name,
@@ -282,6 +297,7 @@ class Analyzer:
             daily_context_json=json.dumps(daily,ensure_ascii=False,allow_nan=False),
             same_time_json=json.dumps(same_time,ensure_ascii=False,allow_nan=False),
             level_one_confirmation=confirmation,level_one_reasons=reasons,
+            entry_quality_json=json.dumps(entry,ensure_ascii=False,allow_nan=False),
         )
 
     def analyze(self, snapshot: MarketSnapshot, *, now: datetime | None = None) -> AnalysisResult:
@@ -305,7 +321,7 @@ class Analyzer:
 
         stocks = []
         for stock in snapshot.stocks:
-            stocks.append(self._metric(stock, timestamp, shared_errors))
+            stocks.append(self._metric(stock, timestamp, shared_errors, analysis_now=now))
 
         # Tradability controls signals, not sector cash totals: an otherwise valid
         # equity can retain real turnover after being halted. Incomplete financial

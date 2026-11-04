@@ -46,6 +46,11 @@ class Settings:
     buyer_power_min: float = 2
     per_capita_min: float = 50_000_000
     volume_ratio_min: float = 1.8
+    entry_order_tomans: float = 100_000_000.0
+    entry_spread_max_bps: float = 50.0
+    entry_vwap_max_premium_percent: float = 1.5
+    entry_daily_participation_max: float = 0.01
+    entry_window_participation_max: float = 0.10
     price_change_min: float = -2
     price_change_max: float = 3
     exceptional_inflow_min: float = 5_000_000_000
@@ -87,6 +92,15 @@ class Settings:
             value = getattr(self, name)
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and positive")
+        for name in ("entry_order_tomans","entry_spread_max_bps","entry_vwap_max_premium_percent",
+                     "entry_daily_participation_max","entry_window_participation_max"):
+            value=getattr(self,name)
+            if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value<=0:
+                raise ValueError(f"{name} must be finite and positive")
+        if not self.entry_daily_participation_max<=1 or not self.entry_window_participation_max<=1:
+            raise ValueError("Entry participation caps must be in (0,1]")
+        if self.entry_spread_max_bps>10000 or self.entry_vwap_max_premium_percent>100:
+            raise ValueError("Entry spread/distance limits exceed valid ranges")
         if not 2 <= self.confirmation_cycles <= 100:
             raise ValueError("confirmation_cycles must be in [2,100]")
         if not 2 <= self.same_time_min_sessions <= self.same_time_lookback_sessions <= 60:

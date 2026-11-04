@@ -25,7 +25,7 @@ def test_dashboard_renders_actual_demo_batch(tmp_path, monkeypatch):
     app = AppTest.from_file(str(dashboard_path)).run(timeout=20)
     assert len(app.exception) == 0
     assert len(app.dataframe) >= 6
-    assert [tab.label for tab in app.tabs][-2:]==['وضعیت جاری سیگنال‌ها','ارزیابی سیگنال‌ها']
+    assert [tab.label for tab in app.tabs][6:]==['وضعیت جاری سیگنال‌ها','ارزیابی سیگنال‌ها','کیفیت نقطه ورود']
     assert len(app.dataframe[0].value) == 4  # sector latest batch
     assert len(app.dataframe[1].value) == 4  # stock latest batch
     assert len(app.dataframe[2].value) == state["signals"]
@@ -34,6 +34,14 @@ def test_dashboard_renders_actual_demo_batch(tmp_path, monkeypatch):
     assert app.dataframe[3].value["خالص حقوقی (تومان)"].notna().any()
     assert "تأیید سطح ۱" in app.dataframe[2].value.columns
     assert "وضعیت حجم هم‌ساعت" in app.dataframe[5].value.columns
+    assert "امتیاز کیفیت ورود (۰–۱۰۰)" in app.dataframe[1].value.columns
+    assert "امتیاز کیفیت ورود (۰–۱۰۰)" in app.dataframe[2].value.columns
+    entry_frames=[frame.value for frame in app.dataframe if "VWAP جلسه (ریال)" in frame.value.columns]
+    assert len(entry_frames)==1
+    entry=entry_frames[0]
+    assert entry["VWAP جلسه (ریال)"].notna().all()
+    assert entry["امتیاز کیفیت ورود (۰–۱۰۰)"].isna().all()  # Demo has no prior daily-turnover baseline.
+    assert not entry["امتیاز اجزای موجود؛ غیرنهایی"].isna().all()
     assert any("مصنوعی" in warning.value for warning in app.warning)
     assert not (tmp_path / "unused.db").exists()
 
@@ -60,7 +68,7 @@ def test_dashboard_builds_report_on_demand_and_invalidates_changed_costs(tmp_pat
     assert any('هزینه‌های فعلی' in item.value for item in app.caption)
 
 
-def test_empty_database_has_eight_tabs_and_reports_unknown_without_zero_success(tmp_path,monkeypatch):
+def test_empty_database_has_nine_tabs_and_reports_unknown_without_zero_success(tmp_path,monkeypatch):
     from database import Database
     from app import write_status
     for name in list(os.environ):
@@ -71,9 +79,50 @@ def test_empty_database_has_eight_tabs_and_reports_unknown_without_zero_success(
     monkeypatch.setenv('TSE_STATUS_PATH',str(settings.status_path))
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
     assert not app.exception
-    assert len(app.tabs)==8
+    assert len(app.tabs)==9
     assert any('این وضعیت‌ها آخرین بررسی ذخیره‌شده‌اند' in item.value for item in app.warning)
     app.button(key='build_comparative_report').click().run(timeout=20)
     assert not app.exception
     assert any('هنوز رویداد کافی' in item.value for item in app.info)
     assert len(app.get('download_button'))==1
+
+
+def test_entry_view_keeps_legacy_unknown_and_flattens_partial_evidence():
+    import json
+    import pandas as pd
+    from feature_view import expand_context
+    frame=pd.DataFrame([dict(symbol='old',entry_quality_json=None),
+                        dict(symbol='partial',entry_quality_json=json.dumps(dict(status='partial',
+                             vwap_rials=100,entry_score=None,coverage_weight=60,available_points=40,
+                             reasons=['history_unavailable'],components={'vwap':dict(weight=30,available=True,points=30)})))])
+    view=expand_context(frame)
+    assert view.iloc[0]['entry.status']=='not_assessed'
+    assert pd.isna(view.iloc[0]['entry.entry_score'])
+    assert 'entry.vwap_rials' in view and pd.isna(view.iloc[0]['entry.vwap_rials'])
+    assert view.iloc[1]['entry.status']=='partial'
+    assert pd.isna(view.iloc[1]['entry.entry_score'])
+    assert view.iloc[1]['entry.available_points']==40
+    assert view.iloc[1]['entry.component.vwap.points']==30
+    assert view.iloc[1]['entry.reasons']=='history_unavailable'
+
+
+def test_legacy_entry_evidence_stays_unknown_in_dashboard(tmp_path,monkeypatch):
+    from database import Database
+    for name in list(os.environ):
+        if name.startswith('TSE_'):monkeypatch.delenv(name)
+    settings=Settings(database_path=tmp_path/'legacy.db',status_path=tmp_path/'status.json',recording_path=tmp_path/'snapshots')
+    asyncio.run(run_engine(settings,demo=True,cycles=1))
+    database=Database(settings)
+    try:
+        with database.engine.begin() as connection:
+            connection.exec_driver_sql('UPDATE stock_metric_logs SET entry_quality_json=NULL')
+            connection.exec_driver_sql('UPDATE buy_signals SET entry_quality_json=NULL')
+    finally:database.close()
+    monkeypatch.setenv('TSE_STATUS_PATH',str(settings.status_path))
+    app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
+    assert not app.exception
+    entry=[frame.value for frame in app.dataframe if 'VWAP جلسه (ریال)' in frame.value.columns][0]
+    assert entry['وضعیت بررسی ورود'].eq('بررسی نشده').all()
+    assert entry['امتیاز کیفیت ورود (۰–۱۰۰)'].isna().all()
+    assert entry['VWAP جلسه (ریال)'].isna().all()
+    assert app.dataframe[2].value['امتیاز کیفیت ورود (۰–۱۰۰)'].isna().all()

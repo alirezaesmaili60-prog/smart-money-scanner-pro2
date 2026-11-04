@@ -104,6 +104,7 @@ class StockMetricLog(Base):
     same_time_json: Mapped[str | None] = mapped_column(String, nullable=True)
     level_one_confirmation: Mapped[str | None] = mapped_column(String(40), nullable=True)
     level_one_reasons: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    entry_quality_json: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class BuySignal(Base):
@@ -148,6 +149,7 @@ class BuySignal(Base):
     same_time_json: Mapped[str | None] = mapped_column(String, nullable=True)
     level_one_confirmation: Mapped[str | None] = mapped_column(String(40), nullable=True)
     level_one_reasons: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    entry_quality_json: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class SignalState(Base):
@@ -230,7 +232,7 @@ class Database:
                     for name in ("average_volume_30d","volume_ratio_30d","history_sessions",
                                  "history_last_session","history_status","transfer_risk","transfer_reason",
                                  "signal_confirmation","assessment_version", "essential_json", "daily_context_json",
-                                 "same_time_json", "level_one_confirmation", "level_one_reasons"):
+                                 "same_time_json", "level_one_confirmation", "level_one_reasons", "entry_quality_json"):
                         if name not in existing:
                             datatype=table.c[name].type.compile(dialect=self.engine.dialect)
                             connection.exec_driver_sql(f'ALTER TABLE "{table.name}" ADD COLUMN "{name}" {datatype}')
