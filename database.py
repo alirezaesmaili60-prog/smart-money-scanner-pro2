@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from filelock import FileLock
+
 from sqlalchemy import DateTime, Float, Integer, String, UniqueConstraint, create_engine, delete, event, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -86,6 +88,22 @@ class StockMetricLog(Base):
     score_weights: Mapped[str] = mapped_column(String(300), default="[25,25,20,20,10]")
 
 
+    average_volume_30d: Mapped[float | None] = mapped_column(Float, nullable=True)
+    volume_ratio_30d: Mapped[float | None] = mapped_column(Float, nullable=True)
+    history_sessions: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    history_last_session: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    history_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    transfer_risk: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    transfer_reason: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    signal_confirmation: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    assessment_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    essential_json: Mapped[str | None] = mapped_column(String, nullable=True)
+    daily_context_json: Mapped[str | None] = mapped_column(String, nullable=True)
+    same_time_json: Mapped[str | None] = mapped_column(String, nullable=True)
+    level_one_confirmation: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    level_one_reasons: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+
+
 class BuySignal(Base):
     __tablename__ = "buy_signals"
     __table_args__ = (UniqueConstraint("trading_day", "inscode", "wave"),)
@@ -113,6 +131,21 @@ class BuySignal(Base):
     volume_basis: Mapped[str] = mapped_column(String(40), default="base_volume")
     scoring_version: Mapped[str] = mapped_column(String(100), default="heuristic-v1")
     score_weights: Mapped[str] = mapped_column(String(300), default="[25,25,20,20,10]")
+
+    average_volume_30d: Mapped[float | None] = mapped_column(Float, nullable=True)
+    volume_ratio_30d: Mapped[float | None] = mapped_column(Float, nullable=True)
+    history_sessions: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    history_last_session: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    history_status: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    transfer_risk: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    transfer_reason: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    signal_confirmation: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    assessment_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    essential_json: Mapped[str | None] = mapped_column(String, nullable=True)
+    daily_context_json: Mapped[str | None] = mapped_column(String, nullable=True)
+    same_time_json: Mapped[str | None] = mapped_column(String, nullable=True)
+    level_one_confirmation: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    level_one_reasons: Mapped[str | None] = mapped_column(String(2000), nullable=True)
 
 
 class Database:
@@ -144,7 +177,19 @@ class Database:
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.close()
 
-        Base.metadata.create_all(self.engine)
+        with FileLock(str(path)+".schema.lock",timeout=30):
+            Base.metadata.create_all(self.engine)
+            # Additive SQLite migration: preserve existing rows; historical checks stay NULL.
+            with self.engine.begin() as connection:
+                for table in (StockMetricLog.__table__, BuySignal.__table__):
+                    existing={row[1] for row in connection.exec_driver_sql(f'PRAGMA table_info("{table.name}")')}
+                    for name in ("average_volume_30d","volume_ratio_30d","history_sessions",
+                                 "history_last_session","history_status","transfer_risk","transfer_reason",
+                                 "signal_confirmation","assessment_version", "essential_json", "daily_context_json",
+                                 "same_time_json", "level_one_confirmation", "level_one_reasons"):
+                        if name not in existing:
+                            datatype=table.c[name].type.compile(dialect=self.engine.dialect)
+                            connection.exec_driver_sql(f'ALTER TABLE "{table.name}" ADD COLUMN "{name}" {datatype}')
 
     @staticmethod
     def _values(metric, model):

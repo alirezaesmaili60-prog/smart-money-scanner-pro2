@@ -29,6 +29,20 @@ class StockSnapshot:
     trading_status: str | None = None
     best_bid_price: float | None = None
     best_ask_price: float | None = None
+    average_volume_30d: float | None = None
+    history_sessions: int = 0
+    history_last_session: str | None = None
+    history_status: str = "unavailable"
+    institutional_buy_volume: float | None = None
+    institutional_sell_volume: float | None = None
+    institutional_buy_count: int | None = None
+    institutional_sell_count: int | None = None
+    trade_count: int | None = None
+    shares_outstanding: float | None = None
+    free_float_shares: float | None = None
+    source_timestamp: str | None = None
+    daily_context: dict | None = None
+    same_time_context: dict | None = None
 
 
 @dataclass(frozen=True)

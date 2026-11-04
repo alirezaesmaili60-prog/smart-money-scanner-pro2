@@ -56,6 +56,12 @@ def _message(signal: dict) -> str:
             f"Per-capita buy (tomans): {signal['per_capita_buy']:,.0f}\n"
             f"Volume/base: {signal['volume_ratio']:.2f}\n"
             f"Estimated inflow (tomans): {signal['net_real_inflow']:,.0f}\n"
+            f"Volume/30 sessions: {signal.get('volume_ratio_30d') or 'unavailable'}\n"
+            f"Supplementary: {signal.get('signal_confirmation') or 'unavailable'}\n"
+            f"Transfer warning (heuristic): {signal.get('transfer_risk') or 'unknown'}\n"
+            f"Transfer reasons: {signal.get('transfer_reason') or 'not assessed'}\n"
+            f"Level-1 confirmation: {signal.get('level_one_confirmation') or 'unavailable'}\n"
+            f"Level-1 reasons: {signal.get('level_one_reasons') or 'not assessed'}\n"
             f"Reason: {signal['reason']}\nNo order was submitted.")
 
 

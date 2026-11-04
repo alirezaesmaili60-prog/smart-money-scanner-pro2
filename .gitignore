@@ -24,3 +24,5 @@ data/
 batch_report*.json
 batch_demo_report*.json
 live_diagnostic*.json
+
+*.schema.lock

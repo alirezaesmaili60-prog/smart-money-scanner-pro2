@@ -208,3 +208,21 @@ of the new optional mode remains outstanding. Uploaded captures are not publishe
 - Full suite: 247 tests passed; pip check passed.
 - Linux integration: two synthetic demo start/stop cycles with a loopback-only dashboard; stock rows increased from 4 to 8 while signals remained 3; both owned services stopped each time.
 - Native Windows CMD, Tk rendering and CTRL_BREAK handling require local Windows verification; no real TSETMC calls were made during these checks.
+
+## Supplementary volume history and transfer-pattern warning (draft)
+
+- 261 tests passed; pip check and whitespace checks passed.
+- Nine new tests cover exclusion of current/future sessions, 30-session coverage, stale history, explicit unknown results, heuristic warnings, background fetch/cache, failure cooldown, additive schema migration, signal persistence with unchanged original conditions, and per-day cache separation.
+- Historical requests in tests use an injected synthetic client; demo remains network-free. No live TSETMC or Telegram request was made for this change.
+- Existing SQLite rows are retained; newly added nullable columns remain NULL for historical rows. A schema file lock coordinates dashboard/engine upgrades.
+- Extra history runs in a single cancellable local background task with bounded scheduling, pooled direct HTTP, retries/cooldown and daily disk cache. Native Windows execution and current API availability remain to be checked on the user's machine.
+- Transfer warnings are aggregate-data heuristics, not counterparty matching, probabilities, or evidence of manipulation. Additional checks annotate candidates without changing original score/eligibility rules. No claim of improved realized returns is made.
+
+## Essential level-one, completed-session persistence and same-clock volume (draft)
+
+- Full suite: 314 tests passed; pip check and whitespace checks passed.
+- Synthetic integration seeded five prior local same-clock sessions plus daily price/client history, then ran live-shaped snapshots through the sidecar, analyzer, SQLite and display expansion. It produced an eligible candidate with frozen confirmed level-one evidence.
+- New coverage includes raw institutional field retention, exact symbol clocks, consecutive positive-volume intervals and interruption/reset handling, 3/5/10/20-session windows without silent missing-day replacement, numeric overflow safety, source/time/capital-change isolation, sidecar restart, preserved old signal rows and six-tab dashboard rendering.
+- Original score and initial eligibility gates are retained. The additional level-one label requires valid institutional data, positive real net buying, configured buyer power, sustained intervals, nonnegative five-minute price return, supported multiday and exact-clock volume evidence, and no transfer-pattern warning. Missing inputs remain insufficient, not negative or confirmed.
+- Historical inputs are unadjusted; reference breaks and known share-count changes are excluded rather than fabricated. Free float remains unknown without a valid source. Same-clock baselines require at least five previously recorded usable sessions by default; daily OHLC cannot reconstruct them.
+- No live TSETMC/Telegram requests, GitHub push, environment publication or Windows-native GUI validation was performed for this draft. Software checks do not establish profitability or real-market data availability.

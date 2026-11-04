@@ -14,13 +14,17 @@ These are transparent screening heuristics, not fitted success probabilities.
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, asdict
 from datetime import datetime, timedelta, timezone
 import math
+import json
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from domain import MarketSnapshot, StockSnapshot
+from signal_quality import assess
+from level_one import LevelOne
+from confirmation import confirm_level_one
 
 TEHRAN = ZoneInfo("Asia/Tehran")
 UTC = timezone.utc
@@ -53,6 +57,20 @@ class StockMetric:
     volume_basis: str = "base_volume"
     scoring_version: str = SCORING_VERSION
     net_real_volume: float | None = None
+    average_volume_30d: float | None = None
+    volume_ratio_30d: float | None = None
+    history_sessions: int = 0
+    history_last_session: str | None = None
+    history_status: str = "unavailable"
+    transfer_risk: str = "unknown"
+    transfer_reason: str = "not_assessed"
+    signal_confirmation: str = "unavailable"
+    assessment_version: str = "supplementary-v1"
+    essential_json: str | None = None
+    daily_context_json: str | None = None
+    same_time_json: str | None = None
+    level_one_confirmation: str = "insufficient_data"
+    level_one_reasons: str = "not_assessed"
 
 
 @dataclass
@@ -107,6 +125,7 @@ class Analyzer:
 
     def __init__(self, settings: Any):
         self.settings = settings
+        self.level_one = LevelOne(settings)
         self._history: dict[str, deque[_Point]] = defaultdict(deque)
         self._trading_date = None
 
@@ -232,7 +251,23 @@ class Analyzer:
             quality.append("not_verified_tradable")
         if not stock.sector_code:
             quality.append("missing_sector")
+        symbol_timestamp=timestamp
+        if stock.source_timestamp is not None:
+            try:
+                symbol_timestamp=datetime.fromisoformat(stock.source_timestamp)
+                if not _aware(symbol_timestamp) or not -self.settings.max_source_skew_seconds <= (timestamp-symbol_timestamp).total_seconds() <= self.settings.max_data_age_seconds:
+                    raise ValueError("Invalid symbol timestamp")
+            except (ValueError,TypeError):
+                symbol_timestamp=timestamp
+                quality.append("invalid_symbol_timestamp")
         queue = self._queue(stock) if valid else "unknown"
+        financial_errors=set(quality)-{"instrument_unverified","not_verified_tradable","missing_sector"}
+        essential=self.level_one.analyze(stock,symbol_timestamp,valid=valid and not financial_errors)
+        daily=stock.daily_context or {"status":"unavailable"}
+        same_time=stock.same_time_context or {"same_time_status":"insufficient_data"}
+        assessment=assess(stock,valid=valid and not quality)
+        confirmation,reasons=confirm_level_one(essential,daily,same_time,quality_ok=not quality,
+                                               settings=self.settings,transfer_risk=assessment.transfer_risk)
         return StockMetric(
             timestamp=timestamp, inscode=stock.inscode, symbol=stock.symbol,
             sector_code=stock.sector_code, sector_name=stock.sector_name,
@@ -242,6 +277,11 @@ class Analyzer:
             queue_status=queue, eligible=False, reason="", quality=",".join(dict.fromkeys(quality)) or "ok",
             turnover_tomans=turnover_tomans, turnover_5m=turnover_5m, turnover_10m=turnover_10m,
             net_real_volume=stock.real_buy_volume - stock.real_sell_volume if valid else None,
+            **asdict(assessment),
+            essential_json=json.dumps(essential,ensure_ascii=False,allow_nan=False),
+            daily_context_json=json.dumps(daily,ensure_ascii=False,allow_nan=False),
+            same_time_json=json.dumps(same_time,ensure_ascii=False,allow_nan=False),
+            level_one_confirmation=confirmation,level_one_reasons=reasons,
         )
 
     def analyze(self, snapshot: MarketSnapshot, *, now: datetime | None = None) -> AnalysisResult:

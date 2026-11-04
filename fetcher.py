@@ -49,6 +49,8 @@ class MarketRow:
     upper_limit: float | None
     source_time: time
     instrument_type: str | None = None
+    trade_count: int | None = None
+    shares_outstanding: float | None = None
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,10 @@ class ClientRow:
     real_buy_volume: float
     real_sell_count: int
     real_sell_volume: float
+    institutional_buy_volume: float | None = None
+    institutional_sell_volume: float | None = None
+    institutional_buy_count: int | None = None
+    institutional_sell_count: int | None = None
 
 
 @dataclass(frozen=True)
@@ -184,6 +190,8 @@ def parse_market_watch(payload: str) -> dict[str, MarketRow]:
                 upper_limit=upper or None,
                 source_time=_source_time(fields[4]),
                 instrument_type=instrument_type,
+                trade_count=_count(fields[8], "trade_count"),
+                shares_outstanding=_number(fields[21], "shares_outstanding"),
             )
     if not result:
         raise PayloadError("No full legacy market rows; endpoint/schema may have changed")
@@ -214,6 +222,10 @@ def parse_client_types(payload: str) -> dict[str, ClientRow]:
             real_buy_volume=_number(fields[3], "real_buy_volume"),
             real_sell_count=_count(fields[5], "real_sell_count"),
             real_sell_volume=_number(fields[7], "real_sell_volume"),
+            institutional_buy_volume=_number(fields[4], "institutional_buy_volume"),
+            institutional_sell_volume=_number(fields[8], "institutional_sell_volume"),
+            institutional_buy_count=_count(fields[2], "institutional_buy_count"),
+            institutional_sell_count=_count(fields[6], "institutional_sell_count"),
         )
     if not result:
         raise PayloadError("No client-type rows")
@@ -380,10 +392,16 @@ class TSEFetcher:
                 real_buy_volume=client.real_buy_volume, real_buy_count=client.real_buy_count,
                 real_sell_volume=client.real_sell_volume, real_sell_count=client.real_sell_count,
                 turnover_rials=row.turnover_rials, upper_limit=row.upper_limit,
+                institutional_buy_volume=client.institutional_buy_volume,
+                institutional_sell_volume=client.institutional_sell_volume,
+                institutional_buy_count=client.institutional_buy_count,
+                institutional_sell_count=client.institutional_sell_count,
+                trade_count=row.trade_count, shares_outstanding=row.shares_outstanding,
                 best_ask_volume=best.best_ask_volume if best else None,
                 best_bid_volume=best.best_bid_volume if best else None,
                 best_bid_price=best.best_bid_price if best else None,
                 best_ask_price=best.best_ask_price if best else None,
+                source_timestamp=eligible[inscode].isoformat(),
                 instrument_type=row.instrument_type, trading_status=None,
             ))
         if not stocks:

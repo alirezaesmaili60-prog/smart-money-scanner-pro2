@@ -16,6 +16,8 @@ import time
 from filelock import FileLock, Timeout
 
 from alert import TelegramDispatcher
+from volume_history import VolumeHistory
+from intraday_volume import IntradayVolume
 from analyzer import Analyzer
 from config import ROOT, Settings
 from database import Database
@@ -62,6 +64,8 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
         fetcher = None
         dispatcher = None
         enricher = None
+        volume_history = None
+        intraday_volume = None
         state = {"state": "starting", "source": "demo" if demo else "live",
                  "database_path": str(settings.database_path.resolve()), "last_success": None,
                  "last_snapshot": None, "last_poll": None, "warming_up": True,
@@ -69,6 +73,7 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
         try:
             metadata = load_metadata(settings.metadata_path)
             analyzer = Analyzer(settings)
+            intraday_volume = IntradayVolume(settings)
             # Demo cannot send Telegram messages even if credentials are configured.
             alert_settings = replace(settings, telegram_token="", telegram_chat_id="", telegram_proxy=None) if demo else settings
             dispatcher = TelegramDispatcher(alert_settings, db)
@@ -82,6 +87,9 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                     analyzer.analyze(demo_snapshot(at, tick), now=at)
             else:
                 fetcher = TSEFetcher(settings)
+                if settings.volume_history_enabled:
+                    volume_history = VolumeHistory(settings)
+                    volume_history.start()
                 if settings.enrichment_enabled:
                     enricher = OfficialEnricher(settings)
             count = 0
@@ -105,6 +113,9 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                         state["matched_stocks"] = len(snapshot.stocks)
                         state["classified_stocks"] = sum(s.instrument_type in {"equity", "stock", "common_stock"} for s in snapshot.stocks)
                         state["verified_active_stocks"] = sum((s.trading_status or "").lower() in {"a", "active", "trading"} for s in snapshot.stocks)
+                        if volume_history:
+                            snapshot = volume_history.apply(snapshot)
+                        snapshot = intraday_volume.apply(snapshot)
                         analysis_at = datetime.now(UTC)
                         if settings.recording_enabled:
                             state["recording_file"] = str(append_snapshot(settings.recording_path, snapshot, recorded_at=analysis_at))
@@ -116,6 +127,8 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                             for metric in result.stocks:
                                 metric.eligible = False
                                 metric.reason += ";outside_trading_session"
+                                metric.level_one_confirmation = "invalid"
+                                metric.level_one_reasons += ";outside_trading_session"
                         created = db.persist(result)
                         for candidate in created:
                             dispatcher.enqueue(candidate)
@@ -146,6 +159,10 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                 except asyncio.TimeoutError:
                     pass
         finally:
+            if intraday_volume:
+                intraday_volume.close()
+            if volume_history:
+                await volume_history.close()
             if fetcher:
                 await fetcher.close()
             if enricher:

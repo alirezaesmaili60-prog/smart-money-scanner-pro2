@@ -24,6 +24,14 @@ class Settings:
     client_url: str = "https://old.tsetmc.com/tsev2/data/ClientTypeAll.aspx"
     timeout_seconds: float = 15
     retry_attempts: int = 3
+    confirmation_cycles: int = 3
+    continuity_max_gap_seconds: float = 75.0
+    same_time_min_sessions: int = 5
+    same_time_lookback_sessions: int = 20
+    same_time_tolerance_seconds: float = 75.0
+    volume_history_enabled: bool = True
+    volume_history_max_per_cycle: int = 5
+    volume_history_interval_seconds: float = 2.0
     enrichment_enabled: bool = True
     enrichment_max_per_cycle: int = 5
     enrichment_concurrency: int = 2
@@ -63,12 +71,12 @@ class Settings:
             raise ValueError("clock_source must be local or provider")
         if not math.isfinite(self.max_clock_offset_seconds) or not 0<self.max_clock_offset_seconds<=300:
             raise ValueError("max_clock_offset_seconds must be in (0,300]")
-        for name in ("retry_attempts", "enrichment_max_per_cycle", "enrichment_concurrency",
+        for name in ("confirmation_cycles", "same_time_min_sessions", "same_time_lookback_sessions", "volume_history_max_per_cycle", "retry_attempts", "enrichment_max_per_cycle", "enrichment_concurrency",
                      "retention_days", "telegram_queue_size", "telegram_retry_attempts"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int):
                 raise ValueError(f"{name} must be an integer")
-        positive = ("poll_interval_seconds", "timeout_seconds", "retry_attempts",
+        positive = ("confirmation_cycles", "continuity_max_gap_seconds", "same_time_min_sessions", "same_time_lookback_sessions", "same_time_tolerance_seconds", "volume_history_max_per_cycle", "volume_history_interval_seconds", "poll_interval_seconds", "timeout_seconds", "retry_attempts",
                     "backoff_seconds", "max_source_skew_seconds", "max_data_age_seconds",
                     "window_tolerance_seconds", "buyer_power_min", "per_capita_min",
                     "volume_ratio_min", "exceptional_inflow_min", "second_wave_minutes",
@@ -78,6 +86,16 @@ class Settings:
             value = getattr(self, name)
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and positive")
+        if not 2 <= self.confirmation_cycles <= 100:
+            raise ValueError("confirmation_cycles must be in [2,100]")
+        if not 2 <= self.same_time_min_sessions <= self.same_time_lookback_sessions <= 60:
+            raise ValueError("same-time coverage must satisfy 2 <= min <= lookback <= 60")
+        if not 1 <= self.same_time_tolerance_seconds <= 300:
+            raise ValueError("same_time_tolerance_seconds must be in [1,300]")
+        if not 1 <= self.volume_history_max_per_cycle <= 50:
+            raise ValueError("volume_history_max_per_cycle must be in [1,50]")
+        if self.volume_history_interval_seconds < 1:
+            raise ValueError("volume_history_interval_seconds must be at least 1 second")
         if not 0 < self.enrichment_cache_seconds <= 30:
             raise ValueError("enrichment_cache_seconds must be in (0, 30]")
         if not 1 <= self.enrichment_max_per_cycle <= 50:

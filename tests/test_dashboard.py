@@ -24,10 +24,14 @@ def test_dashboard_renders_actual_demo_batch(tmp_path, monkeypatch):
     dashboard_path = Path(__file__).resolve().parents[1] / "dashboard.py"
     app = AppTest.from_file(str(dashboard_path)).run(timeout=20)
     assert len(app.exception) == 0
-    assert len(app.dataframe) == 3
+    assert len(app.dataframe) == 6
     assert len(app.dataframe[0].value) == 4  # sector latest batch
     assert len(app.dataframe[1].value) == 4  # stock latest batch
     assert len(app.dataframe[2].value) == state["signals"]
     assert "نماد" in app.dataframe[1].value.columns
+    assert "خالص حقوقی (تومان)" in app.dataframe[3].value.columns
+    assert app.dataframe[3].value["خالص حقوقی (تومان)"].notna().any()
+    assert "تأیید سطح ۱" in app.dataframe[2].value.columns
+    assert "وضعیت حجم هم‌ساعت" in app.dataframe[5].value.columns
     assert any("مصنوعی" in warning.value for warning in app.warning)
     assert not (tmp_path / "unused.db").exists()

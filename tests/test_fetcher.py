@@ -37,6 +37,7 @@ def test_market_columns_and_orderbook_are_not_confused():
     row = rows["123"]
     assert (row.symbol, row.sector_code, row.last_price, row.previous_close) == ("نمونه", "27", 1010, 1000)
     assert (row.total_volume, row.base_volume, row.turnover_rials, row.upper_limit) == (20000, 10000, 20100000, 1030)
+    assert row.trade_count==50 and row.shares_outstanding==1_000_000
     best = parse_orderbook(MARKET)["123"]
     assert (best.best_bid_volume, best.best_ask_volume, best.best_bid_price, best.best_ask_price) == (4000, 5000, 1010, 1020)
     assert parse_orderbook("@@" + market_row()) == {}
@@ -45,6 +46,8 @@ def test_market_columns_and_orderbook_are_not_confused():
 def test_clients_parse_real_columns():
     row = parse_client_types(CLIENTS)["123"]
     assert (row.real_buy_count, row.real_buy_volume, row.real_sell_count, row.real_sell_volume) == (4, 12000, 8, 7000)
+    assert (row.institutional_buy_volume,row.institutional_sell_volume)==(8000,13000)
+    assert (row.institutional_buy_count,row.institutional_sell_count)==(2,1)
 
 
 @pytest.mark.parametrize("payload", ["", "   ", "<html>blocked</html>", "@@;", "1,2,3"])
@@ -83,6 +86,8 @@ def test_fetch_joins_by_inscode_and_leaves_unknown_metadata_unknown():
             assert len(snapshot.stocks) == 1
             stock = snapshot.stocks[0]
             assert stock.inscode == "123"
+            assert stock.source_timestamp==NOW.isoformat()
+            assert stock.trade_count==50 and stock.institutional_buy_volume==8000
             assert stock.best_ask_volume == 5000
             assert stock.best_bid_price == 1010
             assert stock.best_ask_price == 1020
