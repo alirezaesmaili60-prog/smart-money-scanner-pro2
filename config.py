@@ -18,6 +18,7 @@ class Settings:
     metadata_path: Path | None = None
     recording_enabled: bool = True
     recording_path: Path = ROOT / "data" / "snapshots"
+    evaluation_history_path: Path | None = None
     history_api_base: str = "https://cdn.tsetmc.com/api"
     poll_interval_seconds: float = 30
     market_url: str = "https://old.tsetmc.com/tsev2/data/MarketWatchPlus.aspx"

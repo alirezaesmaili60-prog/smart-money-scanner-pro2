@@ -226,3 +226,14 @@ of the new optional mode remains outstanding. Uploaded captures are not publishe
 - Original score and initial eligibility gates are retained. The additional level-one label requires valid institutional data, positive real net buying, configured buyer power, sustained intervals, nonnegative five-minute price return, supported multiday and exact-clock volume evidence, and no transfer-pattern warning. Missing inputs remain insufficient, not negative or confirmed.
 - Historical inputs are unadjusted; reference breaks and known share-count changes are excluded rather than fabricated. Free float remains unknown without a valid source. Same-clock baselines require at least five previously recorded usable sessions by default; daily OHLC cannot reconstruct them.
 - No live TSETMC/Telegram requests, GitHub push, environment publication or Windows-native GUI validation was performed for this draft. Software checks do not establish profitability or real-market data availability.
+
+## Signal lifecycle and comparative evaluation (draft)
+
+- Full suite: 363 tests passed. Pip dependency validation and whitespace checks passed.
+- Original BuySignal evidence, eligibility gates and wave deduplication are preserved; additive state/event tables track initial, confirmed, weakened, invalidated and expired assessments with actual decision and last-observed timestamps.
+- End-to-end synthetic engine coverage confirms frozen initial evidence, later confirmation events, disabled demo outboxes and local completed-session history export without network calls.
+- Telegram freshness checks run immediately before delivery and each retry. Expired, invalidated, weakened, stale or superseded queued alerts are disabled; tests include state change during429 retry.
+- Comparative reports use creation/upgrade decision timestamps, not earlier source timestamps. Legacy timing uncertainty is excluded; upgrades never backdate entries. Tests cover future/as-of provenance, mixed policies, daily reference breaks, queue/quality gaps, retained invalid session order, costs and incomplete excursions.
+- Eight dashboard tabs render; reports are explicitly requested, bound to their source and assumptions, and downloadable asJSON. Empty/pending/skipped outcomes are not zero returns.
+- Outcome history is reused from existing locally fetched completed-day responses. Evaluation opens databases read-only and has no network acquisition.
+- No GitHub push/environment publication, live TSETMC/Telegram call or native Windows execution was performed in this step. These checks do not demonstrate profit, fillability, statistical confidence, genuine unseenOOS or a calibrated false-signal rate.

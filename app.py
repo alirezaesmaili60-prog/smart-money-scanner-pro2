@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, time as clock_time
 import json
 import logging
 import os
@@ -19,7 +19,7 @@ from alert import TelegramDispatcher
 from volume_history import VolumeHistory
 from intraday_volume import IntradayVolume
 from analyzer import Analyzer
-from config import ROOT, Settings
+from config import ROOT, Settings, TEHRAN
 from database import Database
 from demo import demo_snapshot
 from enrichment import OfficialEnricher
@@ -101,6 +101,9 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                 state["last_poll"] = now.isoformat()
                 in_session = demo or settings.in_trading_session(now)
                 try:
+                    local_clock=now.astimezone(TEHRAN).time().replace(tzinfo=None)
+                    db.expire_signal_states(now,close_session=not demo and local_clock>=clock_time.fromisoformat(settings.market_close))
+                    dispatcher._refill()
                     if not in_session:
                         state.update(state="outside_hours", error=None)
                     else:
@@ -122,16 +125,23 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                         result = analyzer.analyze(snapshot, now=analysis_at)
                         # A slow acquisition can cross the configured close boundary.
                         guard_now=datetime.now(UTC)
+                        business_guard=snapshot_business_time(snapshot,guard_now)
+                        guard_closed=(not demo and any(t.astimezone(TEHRAN).time().replace(tzinfo=None)>=clock_time.fromisoformat(settings.market_close)
+                                                      for t in (guard_now,business_guard)))
                         if not demo and (not settings.in_trading_session(guard_now)
-                                         or not settings.in_trading_session(snapshot_business_time(snapshot,guard_now))):
+                                         or not settings.in_trading_session(business_guard)):
                             for metric in result.stocks:
                                 metric.eligible = False
                                 metric.reason += ";outside_trading_session"
                                 metric.level_one_confirmation = "invalid"
                                 metric.level_one_reasons += ";outside_trading_session"
-                        created = db.persist(result)
+                        created = db.persist(result,source=state["source"],assessment_at=datetime.now(UTC))
                         for candidate in created:
                             dispatcher.enqueue(candidate)
+                        if guard_closed:
+                            db.expire_signal_states(guard_now,close_session=True)
+                        # Events have a separate durable outbox; refill never blocks polling.
+                        dispatcher._refill()
                         state.update(state="running", last_success=datetime.now(UTC).isoformat(),
                                      last_snapshot=snapshot.timestamp.isoformat(),
                                      warming_up=result.warming_up, error=None,
@@ -148,6 +158,9 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                     from fetcher import FetchError
                     detail = str(exc) if isinstance(exc, FetchError) else type(exc).__name__
                     state.update(state="error", error=detail)
+                    # A failed fetch is data unavailability, never evidence of selling.
+                    db.expire_signal_states(datetime.now(UTC))
+                    dispatcher._refill()
                     log.error("Polling cycle failed: %s", detail)
                 write_status(settings.status_path, state)
                 count += 1

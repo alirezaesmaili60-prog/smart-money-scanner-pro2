@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from config import TEHRAN
-from history import HistoryClient, HistoryCooldown, parse_clients
+from history import HistoryClient, HistoryCooldown, HistoryStore, parse_clients, parse_prices
 from history_features import daily_features, with_live_ratios
 
 log = logging.getLogger(__name__)
@@ -48,6 +48,8 @@ class VolumeHistory:
         self.task = None
         self.cooldown_until = 0.
         self.next_request_at = 0.
+        self.history_store = None
+        self.exported = set()
 
     def start(self):
         if self.task is None:
@@ -73,6 +75,25 @@ class VolumeHistory:
         else:
             self.complete.discard(key)
 
+    def _export_history(self,key,document):
+        """Reuse completed daily inputs for local evaluation; never another request."""
+        code,day=key
+        token=(code,day,document.get('clients_payload') is not None)
+        if token in self.exported:return
+        try:
+            prices=parse_prices(document['payload'],code,start=day-timedelta(days=365),end=day-timedelta(days=1))
+            clients=(parse_clients(document['clients_payload'],code,start=day-timedelta(days=365),end=day-timedelta(days=1))
+                     if document.get('clients_payload') is not None else [])
+            if not prices:return
+            if self.history_store is None:
+                path=getattr(self.settings,'evaluation_history_path',None) or Path(self.settings.database_path).parent/'data'/'history.sqlite3'
+                self.history_store=HistoryStore(path)
+            self.history_store.save(prices,clients,source='tsetmc_daily_api')
+            self.exported.add(token)
+        except Exception as exc:
+            # Outcome persistence cannot discard valid live context or disclose URLs.
+            log.warning('Local evaluation history unavailable (%s)',type(exc).__name__)
+
     def _save_document(self, key, document):
         path = self._path(*key)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -80,6 +101,7 @@ class VolumeHistory:
         temp.write_text(json.dumps(document, allow_nan=False), encoding='utf-8')
         temp.replace(path)
         self._cache_document(key, document)
+        self._export_history(key,document)
 
     def apply(self, snapshot):
         day = snapshot.timestamp.astimezone(TEHRAN).date()
@@ -92,6 +114,7 @@ class VolumeHistory:
                 try:
                     document = json.loads(self._path(*key).read_text(encoding='utf-8'))
                     self._cache_document(key, document)
+                    self._export_history(key,document)
                 except (OSError, ValueError, KeyError, TypeError):
                     pass
             if (key not in self.complete and key not in self.pending and scheduled < self.settings.volume_history_max_per_cycle
@@ -156,3 +179,5 @@ class VolumeHistory:
             except asyncio.CancelledError:
                 pass
         await self.client.close()
+        if self.history_store is not None:
+            self.history_store.close()

@@ -78,6 +78,139 @@ def show_table(frame: pd.DataFrame, columns: dict[str, str], *, ranking: bool = 
     st.dataframe(visible.rename(columns=columns), hide_index=True, use_container_width=True)
 
 
+LIFECYCLE_LABELS={"initial":"نامزد اولیه","confirmed":"تأییدشده","weakened":"تضعیف‌شده",
+                  "invalidated":"باطل‌شده","expired":"منقضی‌شده"}
+LIFECYCLE_REASONS={
+    "initial_candidate":"ثبت نامزد اولیه","level_one_confirmed":"تأیید سطح ۱ برقرار است",
+    "confirmation_upgrade":"ارتقای تأیید","thresholds_not_met":"شروط اولیه برقرار نیست",
+    "confirmation_lost":"تأیید تکمیلی از دست رفته","data_unavailable":"داده تازه در دسترس نیست",
+    "invalid_data":"داده نامعتبر","negative_5m_inflow":"ورود پول ۵ دقیقه منفی شده",
+    "nonpositive_daily_inflow":"ورود روزانه مثبت نیست","buy_queue_locked":"صف خرید قفل‌شده",
+    "queue_locked":"صف خرید قفل‌شده","session_closed":"پایان جلسه معاملاتی",
+    "outside_trading_session":"خارج از ساعت معاملات","trading_day_changed":"جلسه معاملاتی تغییر کرده",
+    "legacy_observation":"بررسی جدید سیگنال قدیمی","not_confirmed":"تأیید تکمیلی برقرار نیست",
+    "initial_conditions_and_level_one_confirmed":"صدور با تأیید سطح ۱",
+    "level_one_not_confirmed":"تأیید سطح ۱ هنوز برقرار نیست",
+    "quality_not_verified":"کیفیت تأیید نشده","observed_locked_buy_queue":"صف خرید قفل‌شده مشاهده شد",
+    "observed_negative_5m_inflow":"خروج پول ۵ دقیقه مشاهده شد",
+    "observed_nonpositive_daily_inflow":"ورود روزانه مثبت نیست",
+    "current_conditions_and_level_one_confirmed":"شروط فعلی و تأیید سطح ۱ برقرارند",
+    "initial_conditions_no_longer_pass":"شروط اولیه از دست رفته",
+    "level_one_no_longer_confirmed":"تأیید سطح ۱ از دست رفته",
+    "awaiting_level_one_confirmation":"در انتظار تأیید سطح ۱",
+    "legacy_current_observation":"بررسی تازه سیگنال قدیمی",
+    "superseded_by_new_wave":"موج جدید جایگزین شده","missing_symbol":"نماد در دریافت اخیر نیست",
+    "session_ended":"پایان جلسه معاملاتی","stale_observation":"مشاهده قبلی کهنه شده",
+}
+
+
+def lifecycle_reason(value):
+    if pd.isna(value):return "—"
+    return "؛ ".join(" / ".join(LIFECYCLE_REASONS.get(token,REASON_LABELS.get(token,STATUS_LABELS.get(token,token)))
+                    for token in part.split(":")) for part in str(value).split(";"))
+
+
+def lifecycle_table(rows,*,events=False):
+    frame=pd.DataFrame(rows)
+    if frame.empty:
+        st.info("هنوز رویدادی برای چرخه عمر سیگنال ثبت نشده است؛ سابقه صدور اولیه جدا حفظ می‌شود.")
+        return
+    columns={"signal_id":"شناسه سیگنال","symbol":"نماد","sector_code":"کد صنعت","trading_day":"جلسه صدور",
+             "state":"وضعیت","previous_state":"وضعیت قبلی","reason":"علت",
+             "trigger_price":"قیمت مشاهده‌شده (ریال)","level_one_confirmation":"تأیید سطح ۱",
+             "last_observed_at":"آخرین مشاهده (تهران)","timestamp":"آخرین بررسی (تهران)",
+             "state_timestamp":"زمان تغییر وضعیت (تهران)","alert_status":"ارسال هشدار"}
+    if events:columns["timestamp"]="زمان رویداد (تهران)"
+    if not events and "last_observed_at" in frame:
+        stamps=pd.to_datetime(frame["last_observed_at"],utc=True,errors="coerce")
+        frame["observed_age_seconds"]=(datetime.now(timezone.utc)-stamps).dt.total_seconds().clip(lower=0).round()
+        columns["observed_age_seconds"]="سن آخرین مشاهده (ثانیه)"
+    for key in ("state","previous_state"):
+        if key in frame:
+            frame[key]=frame[key].map(lambda value:LIFECYCLE_LABELS.get(value,"—" if pd.isna(value) else value))
+    if "reason" in frame:
+        frame["reason"]=frame["reason"].map(lifecycle_reason)
+    for key in ("last_observed_at","timestamp","state_timestamp"):
+        if key in frame:frame[key]=frame[key].map(local_time)
+    visible=frame[[key for key in columns if key in frame]].rename(columns=columns)
+    st.dataframe(visible,hide_index=True,use_container_width=True)
+
+
+def render_evaluation(view_settings,status):
+    st.subheader("مقایسه سیگنال اولیه و تأیید سطح ۱")
+    st.caption("گزارش فقط با فشردن دکمه ساخته می‌شود؛ دریافت داده یا ارسال سفارش انجام نمی‌دهد. نتیجه بر پایه داده ذخیره‌شده است و با بازخوانی صفحه خودکار به‌روز نمی‌شود.")
+    st.info("هزینه‌ها فرض اولیه‌اند، تعرفه رسمی نیستند. هر ۱۰۰ واحد پایه معادل ۱٪ است. بازده فرضی تضمین پر شدن سفارش نیست.")
+    default_history=getattr(view_settings,"evaluation_history_path",None)
+    if default_history is None:default_history=Path(view_settings.database_path).parent/"data"/"history.sqlite3"
+    history=st.text_input("مسیر اختیاری پایگاه تاریخچه روزانه",value=str(default_history),key="evaluation_history_input")
+    left,middle,right=st.columns(3)
+    buy=left.number_input("هزینه خرید (واحد پایه)",min_value=0.0,max_value=9999.0,value=40.0,step=1.0,key="evaluation_buy_cost")
+    sell=middle.number_input("هزینه فروش (واحد پایه)",min_value=0.0,max_value=9999.0,value=90.0,step=1.0,key="evaluation_sell_cost")
+    slip=right.number_input("لغزش هر سمت (واحد پایه)",min_value=0.0,max_value=9999.0,value=10.0,step=1.0,key="evaluation_slippage")
+    key=(str(Path(view_settings.database_path).resolve()),history.strip(),float(buy),float(sell),float(slip),
+         view_settings.market_open,view_settings.market_close,view_settings.window_tolerance_seconds,status.get("source","unknown"))
+    if st.button("ساخت گزارش مقایسه‌ای",key="build_comparative_report"):
+        try:
+            from evaluation_report import from_database
+            history_path=Path(history).expanduser().resolve() if history.strip() else None
+            if history_path is not None and not history_path.is_file():
+                st.warning("فایل تاریخچه روزانه یافت نشد؛ نتیجه افق‌های چندجلسه‌ای ممکن است داده ناکافی باشد.")
+                history_path=None
+            with st.spinner("در حال بررسی داده‌های محلی..."):
+                report=from_database(Path(view_settings.database_path),history_database=history_path,
+                    as_of=datetime.now(timezone.utc),settings=view_settings,
+                    buy_cost_bps=float(buy),sell_cost_bps=float(sell),slippage_bps=float(slip),
+                    max_gap_seconds=view_settings.window_tolerance_seconds)
+            # Freeze this report with its source and assumptions; never relabel another DB's cached output.
+            st.session_state["comparative_report"]={"key":key,"report":report}
+        except Exception as exc:
+            st.error(f"ساخت گزارش ممکن نشد ({type(exc).__name__}). مسیر و سازگاری داده‌های محلی را بررسی کنید.")
+            st.session_state.pop("comparative_report",None)
+    saved=st.session_state.get("comparative_report")
+    if not saved or tuple(saved.get("key",()))!=key:
+        st.caption("برای دیدن نتیجه با مسیر و هزینه‌های فعلی، دکمه ساخت گزارش را بزنید.")
+        return
+    report=saved["report"]
+    st.write("زمان ساخت گزارش (تهران):",local_time(report.get("generated_at")))
+    st.caption("این گزارش یک تصویر ثابت است؛ برای لحاظ کردن داده‌های تازه دوباره دکمه ساخت را بزنید. ارتقای تأیید از زمان همان ارتقا ارزیابی می‌شود، نه از زمان صدور اولیه. گروه‌ها هم‌پوشانی دارند و بازده‌ها بازده پرتفوی نیستند.")
+    summaries=pd.DataFrame(report.get("summaries",[]))
+    labels={"cohort":"گروه","horizon":"افق","sector_code":"صنعت","events":"رویدادها",
+            "evaluated":"ارزیابی‌شده","pending":"در انتظار داده آینده","skipped":"کنارگذاشته‌شده",
+            "mean_net_return_percent":"میانگین بازده خالص ٪","win_rate_percent":"درصد بازده مثبت"}
+    cohorts={"initial":"همه سیگنال‌های اولیه","confirmed_at_issue":"تأیید سطح ۱ هنگام صدور","confirmed_upgrade":"ارتقای تأیید پس از صدور"}
+    horizons={"EOD":"پایان جلسه","1_session":"۱ جلسه بعد","3_sessions":"۳ جلسه بعد","5_sessions":"۵ جلسه بعد"}
+    for key_name,mapping in (("cohort",cohorts),("horizon",horizons)):
+        if key_name in summaries:summaries[key_name]=summaries[key_name].map(lambda value:mapping.get(value,value))
+    cohort_counts=report.get("cohorts",{})
+    no_events=not any(value for value in cohort_counts.values()) if isinstance(cohort_counts,dict) else False
+    if summaries.empty or no_events:
+        st.info("هنوز رویداد کافی برای مقایسه ثبت نشده است؛ نبود نتیجه به معنی بازده صفر یا شکست راهبرد نیست.")
+    else:
+        st.dataframe(summaries.rename(columns=labels),hide_index=True,use_container_width=True)
+        evaluated=pd.to_numeric(summaries.get("ارزیابی‌شده",summaries.get("evaluated",pd.Series(dtype=float))),errors="coerce")
+        if not evaluated.fillna(0).gt(0).any():
+            st.info("هنوز نتیجه قابل ارزیابی نداریم؛ تعداد موارد در انتظار و کنارگذاشته‌شده را ببینید. نرخ موفقیت صفر فرض نمی‌شود.")
+    details=pd.DataFrame(report.get("results",[]))
+    with st.expander("جزئیات هر رویداد و علت کمبود داده"):
+        if details.empty:st.info("رویدادی برای نمایش وجود ندارد.")
+        else:
+            details=details.copy()
+            for name,mapping in (("cohort",cohorts),("horizon",horizons),("status",{"evaluated":"ارزیابی شد","pending":"در انتظار","skipped":"کنار گذاشته شد"})):
+                if name in details:details[name]=details[name].map(lambda value:mapping.get(value,value))
+            for name in ("event_at","entry_at","exit_at"):
+                if name in details:details[name]=details[name].map(local_time)
+            st.dataframe(details.rename(columns={"symbol":"نماد","cohort":"گروه","horizon":"افق","status":"وضعیت","reason":"علت",
+                "signal_id":"شناسه سیگنال","event_id":"شناسه ارتقا","sector_code":"صنعت","event_at":"زمان رویداد (تهران)",
+                "entry_at":"زمان ورود فرضی (تهران)","exit_at":"زمان خروج فرضی (تهران)",
+                "entry_price_rials":"بهای ورود با هزینه (ریال)","exit_price_rials":"دریافتی خروج با هزینه (ریال)",
+                "gross_return_percent":"بازده ناخالص ٪","net_return_percent":"بازده خالص ٪",
+                "max_observed_favorable_return_percent":"بیشترین رشد مشاهده‌شده ٪",
+                "max_observed_adverse_return_percent":"بیشترین افت مشاهده‌شده ٪",
+                "path_coverage":"پوشش مسیر","path_observations":"تعداد مشاهده مسیر"}),hide_index=True,use_container_width=True)
+    encoded=json.dumps(report,ensure_ascii=False,allow_nan=False,indent=2)
+    st.download_button("دریافت گزارش JSON",data=encoded.encode("utf-8"),file_name="comparative_signal_report.json",mime="application/json",key="download_comparative_report")
+
+
 st.set_page_config(page_title="پایش محلی ورود پول حقیقی", page_icon="📊", layout="wide")
 st.markdown("<style>h1,h2,h3,p{direction:rtl;text-align:right}</style>", unsafe_allow_html=True)
 st.title("پایش محلی ورود پول حقیقی")
@@ -92,6 +225,10 @@ level_one_guide=Path(__file__).resolve().parent/"docs"/"LEVEL_ONE_FA.md"
 if level_one_guide.is_file():
     with st.expander("راهنمای شاخص‌های سطح ۱، تداوم و حجم هم‌ساعت"):
         st.markdown(level_one_guide.read_text(encoding="utf-8"))
+lifecycle_guide=Path(__file__).resolve().parent/"docs"/"SIGNAL_LIFECYCLE_FA.md"
+if lifecycle_guide.is_file():
+    with st.expander("راهنمای چرخه عمر و ارزیابی سیگنال‌ها"):
+        st.markdown(lifecycle_guide.read_text(encoding="utf-8"))
 with st.sidebar:
     st.subheader("اجرای محلی")
     st.caption("دریافت داده بازار فقط در فرایند مستقل موتور انجام می‌شود؛ این صفحه صرفاً داده‌های محلی را بازخوانی می‌کند.")
@@ -149,6 +286,8 @@ def render() -> None:
         sectors = latest_batch(database.read_table("sector_snapshots", limit=10000))
         stocks = latest_batch(database.read_table("stock_metric_logs", limit=10000))
         signals = pd.DataFrame(database.read_table("buy_signals", limit=1000))
+        signal_states=database.latest_signal_states(limit=1000)
+        signal_events=database.signal_events(limit=1000)
     except Exception as exc:
         st.error(f"خواندن پایگاه داده ممکن نشد ({type(exc).__name__}). تنظیمات مسیر و اجرای موتور را بررسی کنید.")
         return
@@ -158,8 +297,9 @@ def render() -> None:
 
     stocks=expand_context(stocks)
     signals=expand_context(signals)
-    sector_tab, stock_tab, signal_tab, essential_tab, daily_tab, same_time_tab = st.tabs([
-        "ورود پول صنایع", "رتبه‌بندی نمادها", "تاریخچه سیگنال‌ها", "شاخص‌های ضروری", "تداوم چندروزه", "حجم هم‌ساعت"])
+    sector_tab, stock_tab, signal_tab, essential_tab, daily_tab, same_time_tab, lifecycle_tab, evaluation_tab = st.tabs([
+        "ورود پول صنایع", "رتبه‌بندی نمادها", "تاریخچه سیگنال‌ها", "شاخص‌های ضروری", "تداوم چندروزه", "حجم هم‌ساعت",
+        "وضعیت جاری سیگنال‌ها", "ارزیابی سیگنال‌ها"])
     st.caption("جدول‌ها آخرین snapshot ذخیره‌شده را نشان می‌دهند؛ ثبت تاریخی، تأیید تازگی یا اعتبار معاملاتی فعلی نیست.")
     with sector_tab:
         st.subheader("صنایع با بیشترین ورود پول")
@@ -218,6 +358,20 @@ def render() -> None:
         st.subheader("حجم تجمعی امروز در مقایسه با ساعت مشابه جلسات قبل")
         st.info("این مقایسه به ثبت سابقه داخل‌روزی نیاز دارد؛ پیش‌فرض حداقل ۵ جلسه از حداکثر ۲۰ جلسه مشاهده‌شده است. نمونه روزانه جای سابقه هم‌ساعت را نمی‌گیرد. داده فعلی یا آینده وارد میانگین نمی‌شود.")
         show_table(stocks,SAME_TIME_COLUMNS)
+
+    with lifecycle_tab:
+        st.subheader("آخرین وضعیت و سابقه تغییر هر سیگنال")
+        st.caption("صدور اولیه و شواهد آن بازنویسی نمی‌شود. تضعیف به علت کمبود داده با خروج پول منفی یکسان نیست؛ باطل‌شده و منقضی‌شده مجوز ورود تازه نیستند.")
+        observed=[pd.to_datetime(row.get("last_observed_at"),utc=True,errors="coerce")
+                  for row in signal_states if row.get("state") in {"initial","confirmed","weakened"}]
+        stale=any(pd.isna(at) or (datetime.now(timezone.utc)-at.to_pydatetime()).total_seconds()>settings.max_data_age_seconds for at in observed)
+        if status.get("state")!="running" or stale:
+            st.warning("این وضعیت‌ها آخرین بررسی ذخیره‌شده‌اند؛ موتور فعال/داده تازه برای همه ردیف‌ها تأیید نشده است. زمان آخرین مشاهده را بررسی کنید.")
+        lifecycle_table(signal_states)
+        with st.expander("تاریخچه تغییر وضعیت‌ها"):
+            lifecycle_table(signal_events,events=True)
+    with evaluation_tab:
+        render_evaluation(view_settings,status)
 
 
 render()
