@@ -22,7 +22,7 @@ STATES={'unavailable':'داده ناکافی','no_pattern':'در بازه‌ها
     'breakout_under_pressure':'شکست قبلی همراه فشار عرضه فعلی',
     'post_breakout':'شکست تاریخی؛ پایان دوره پیگیری','range_broken_down':'از دست رفتن کف محدوده',
     'blocked':'مانع معاملاتی یا داده نامشخص','not_assessed':'بررسی نشده'}
-CONFIRMATIONS={'completed_daily_failure':'بازگشت ناموفق در جلسه کامل','historical_only':'فقط سابقه تاریخی؛ دوره پیگیری تمام شده','none':'تأیید شکست ندارد','live_provisional':'داخل‌روزی؛ هنوز جلسه کامل نیست',
+CONFIRMATIONS={'historical_analysis_only':'فقط تحلیل تاریخی؛ نه ورود زنده','completed_daily_failure':'بازگشت ناموفق در جلسه کامل','historical_only':'فقط سابقه تاریخی؛ دوره پیگیری تمام شده','none':'تأیید شکست ندارد','live_provisional':'داخل‌روزی؛ هنوز جلسه کامل نیست',
     'completed_daily_close_and_last':'تأیید با آخرین و پایانی جلسه کامل'}
 REASONS={'invalid_live_data':'داده زنده نامعتبر یا کهنه','history_unavailable':'سابقه کافی موجود نیست',
     'history_policy_mismatch':'تنظیم‌های سابقه با محاسبه فعلی یکسان نیست',
@@ -46,4 +46,4 @@ REASONS={'invalid_live_data':'داده زنده نامعتبر یا کهنه','h
     'break_volume_or_real_demand_missing':'حجم یا تقاضای حقیقی تأیید لازم ندارد',
     'near_range_high_with_real_demand':'نزدیک سقف محدوده همراه برتری تقاضای حقیقی',
     'qualified_prior_accumulation':'محدوده و جریان پول گذشته شرایط انباشت احتمالی دارند',
-    'outside_trading_session':'خارج از ساعت معاملات'}
+    'outside_trading_session':'خارج از ساعت معاملات','invalid_local_history':'تاریخچه محلی ناسازگار','invalid_local_cache':'کش محلی ناسازگار'}

@@ -69,7 +69,7 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
         state = {"state": "starting", "source": "demo" if demo else "live",
                  "database_path": str(settings.database_path.resolve()), "last_success": None,
                  "last_snapshot": None, "last_poll": None, "warming_up": True,
-                 "error": None, "signals": 0}
+                 "error": None, "signals": 0,"history_enabled":settings.volume_history_enabled and not demo}
         try:
             metadata = load_metadata(settings.metadata_path)
             analyzer = Analyzer(settings)

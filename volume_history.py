@@ -1,7 +1,7 @@
 """Local-only background official daily context; live polling never waits for history."""
 import asyncio
 from dataclasses import replace
-from datetime import timedelta
+from datetime import timedelta,datetime,timezone
 import json
 import logging
 from pathlib import Path
@@ -11,6 +11,7 @@ from config import TEHRAN
 from history import HistoryClient, HistoryCooldown, HistoryStore, parse_clients, parse_prices
 from history_features import daily_features, with_live_ratios
 from accumulation import build_accumulation_history
+from history_request import read_request,update_request
 
 log = logging.getLogger(__name__)
 
@@ -51,10 +52,47 @@ class VolumeHistory:
         self.next_request_at = 0.
         self.history_store = None
         self.exported = set()
+        self.request_task=None
+        self.request_schedule_at=0.
 
     def start(self):
         if self.task is None:
             self.task = asyncio.create_task(self._worker())
+            self.request_task=asyncio.create_task(self._watch_requests())
+
+    def process_history_request(self):
+        """Service explicit local requests even when market polling is paused."""
+        job=read_request(self.settings.database_path)
+        if job.get('status') not in {'requested','running'}:return
+        codes=job.get('codes')
+        if (job.get('database')!=str(Path(self.settings.database_path).resolve()) or not isinstance(codes,list)
+                or not 1<=len(codes)<=500 or any(not isinstance(c,str) or not c.isdigit() or len(c)>40 for c in codes)):
+            update_request(self.settings.database_path,job.get('id'),dict(status='failed',error='invalid_history_request'));return
+        day=datetime.now(timezone.utc).astimezone(TEHRAN).date()
+        downloaded=[];failed=[];scheduled=0
+        allow=time.monotonic()>=self.request_schedule_at
+        for code in dict.fromkeys(codes):
+            key=(code,day)
+            if key not in self.cache:
+                try:
+                    self._cache_document(key,json.loads(self._path(*key).read_text(encoding='utf-8')))
+                    self._export_history(key,self.documents[key])
+                except (OSError,ValueError,KeyError,TypeError):pass
+            if key in self.complete:downloaded.append(code)
+            elif key not in self.pending and time.monotonic()<self.retry_at.get(key,0):failed.append(code)
+            elif allow and scheduled<self.settings.volume_history_max_per_cycle and key not in self.pending and not self.queue.full():
+                self.queue.put_nowait(key);self.pending.add(key);scheduled+=1
+        if scheduled:self.request_schedule_at=time.monotonic()+max(30.,self.settings.poll_interval_seconds)
+        done=len(downloaded)+len(failed)==len(set(codes))
+        update_request(self.settings.database_path,job['id'],dict(status=('completed_with_errors' if failed else 'completed') if done else 'running',
+                        downloaded=downloaded,failed=failed))
+
+    async def _watch_requests(self):
+        while True:
+            try:self.process_history_request()
+            except asyncio.CancelledError:raise
+            except Exception as exc:log.warning('Local history request unavailable (%s)',type(exc).__name__)
+            await asyncio.sleep(2)
 
     def _path(self, code, day):
         if not code.isdigit():
@@ -174,6 +212,9 @@ class VolumeHistory:
                 self.queue.task_done()
 
     async def close(self):
+        if self.request_task:
+            self.request_task.cancel()
+            await asyncio.gather(self.request_task,return_exceptions=True)
         if self.task:
             self.task.cancel()
             try:

@@ -257,3 +257,12 @@ of the new optional mode remains outstanding. Uploaded captures are not publishe
 - Tests include no-lookahead, missing middle clients, limited40session coverage, false isolated inflow, wide ranges, failed attempts, price-reference changes, numeric overflow and fixed-anchor reconstruction after restart.
 - Heuristic accumulation is not owner identification or proof buying finished. Live attempts are provisional; no new autonomous buy/order, calibrated probability, profit claim or independent accumulation alert stream was added.
 - No live TSETMC/Telegram calls, native Windows validation, GitHub push or environment publication occurred in this step.
+
+## On-demand historical accumulation and optional local history requests (draft)
+
+- Full suite:453 tests passed; dependency and whitespace checks passed.
+- Offline report reads HistoryStore/cache directly, works without live quotes and never rewrites original stock/signal rows. Tests cover oldunassessed rows, source isolation, datecutoff, completed failure, empty sources and dashboardbutton rendering.
+- Newest observed history takes precedence over older morecomplete/positive cache; missing recent clients cannot be silently bypassed to preserve an accumulation result.
+- Optional explicit acquisition uses a bounded atomic local-file mailbox and the existing single ratelimited history client in the local engine. The queue is serviced outside market hours; UI performs no HTTP. Tests inject a fake client and cover closedmarket completion, failures, idempotence, bounds and scheduling limits.
+- Progress updates refresh only the requested historical report; cutoff/source/parameters are bound to sessionstate. Fresh price, tradability or presententry confirmation is never inferred from this report.
+- No live TSETMC/Telegram call, GitHub push or environment publication occurred; Windows-native interaction and current endpoint availability remain for local verification.

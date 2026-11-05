@@ -159,6 +159,73 @@ def lifecycle_table(rows,*,events=False):
     st.dataframe(visible,hide_index=True,use_container_width=True)
 
 
+def render_historical_accumulation(view_settings,status,stocks):
+    from accumulation_history import historical_report
+    from history_request import submit_request,read_request
+    from config import TEHRAN
+    st.subheader("محاسبه مستقل از دریافت زنده")
+    st.caption("این محاسبه سوابق سیگنال را تغییر نمی‌دهد و نتیجه آن تاریخی است؛ به معنی وضعیت زنده یا مجوز خرید نیست.")
+    if stocks.empty or "inscode" not in stocks:
+        st.info("برای انتخاب نماد، ابتدا باید فهرست نمادها در پایگاه محلی موجود باشد.")
+        return
+    options={str(row['inscode']):dict(inscode=str(row['inscode']),symbol=row.get('symbol',str(row['inscode'])),sector_name=row.get('sector_name','')) for row in stocks.to_dict('records')}
+    codes=st.multiselect("نمادهای بررسی تاریخی (حداکثر ۵۰۰)",options=list(options),default=list(options)[:20],
+                         format_func=lambda code:options[code]['symbol']+" — "+code,key="accumulation_history_symbols")
+    day=st.date_input("بررسی جلسات کامل قبل از تاریخ",value=datetime.now(timezone.utc).astimezone(TEHRAN).date(),
+                      max_value=datetime.now(timezone.utc).astimezone(TEHRAN).date(),key="accumulation_history_cutoff")
+    default_path=view_settings.evaluation_history_path or Path(view_settings.database_path).parent/"data"/"history.sqlite3"
+    history=st.text_input("مسیر پایگاه تاریخچه روزانه (اختیاری)",value=str(default_path),key="accumulation_history_path")
+    local_settings=replace(view_settings,evaluation_history_path=Path(history).expanduser().resolve() if history.strip() else None)
+    source='demo' if status.get('source')=='demo' else 'live'
+    can_request=(status.get('source')=='live' and status.get('state')!='stopped' and status.get('history_enabled') is not False)
+    fetch=st.checkbox("دریافت تاریخچه‌های ناموجود از API رسمی توسط موتور محلی",value=False,
+                      disabled=not can_request,key="accumulation_fetch_missing")
+    st.caption("برای دریافت اختیاری، موتور نسخه جدید باید در حالت زنده روشن باشد؛ باز بودن بازار لازم نیست. درخواست‌ها محدود و فاصله‌دارند. این صفحه خودش به بازار وصل نمی‌شود.")
+    params={name:getattr(local_settings,name) for name in vars(local_settings) if name.startswith('accumulation_')}
+    key=(str(Path(local_settings.database_path).resolve()),str(local_settings.evaluation_history_path),tuple(codes),day.isoformat(),source,json.dumps(params,sort_keys=True))
+    if st.button("محاسبه انباشت از تاریخچه",key="calculate_accumulation_history"):
+        if not codes or len(codes)>500:
+            st.error("بین ۱ تا ۵۰۰ نماد انتخاب کنید.")
+        else:
+            try:
+                with st.spinner("در حال بررسی تاریخچه‌های محلی..."):
+                    report=historical_report(local_settings,[options[c] for c in codes],as_of=day,source=source)
+                st.session_state['accumulation_history_result']=dict(key=key,report=report,job_id=None,progress=None)
+                if fetch and can_request and report['missing_codes']:
+                    job=submit_request(local_settings.database_path,report['missing_codes'])
+                    st.session_state['accumulation_history_result']['job_id']=job['id']
+            except Exception as exc:
+                st.error(f"محاسبه یا ثبت درخواست ممکن نشد ({type(exc).__name__}). مسیرها یا درخواست در حال اجرای قبلی را بررسی کنید.")
+    saved=st.session_state.get('accumulation_history_result')
+    if not saved or saved['key']!=key:return
+    job=read_request(local_settings.database_path)
+    if saved.get('job_id') and job.get('id')==saved['job_id']:
+        progress=(tuple(job.get('downloaded',[])),tuple(job.get('failed',[])))
+        if progress!=saved.get('progress') and (progress[0] or progress[1]):
+            try:
+                saved['report']=historical_report(local_settings,[options[c] for c in codes],as_of=day,source=source)
+                saved['progress']=progress
+            except Exception as exc:st.warning(f"بازخوانی تاریخچه دریافت‌شده ممکن نشد ({type(exc).__name__}).")
+        labels={'requested':'در انتظار موتور','running':'در حال دریافت','completed':'دریافت تمام شد','completed_with_errors':'دریافت با بعضی خطاها پایان یافت','failed':'درخواست نامعتبر'}
+        st.info(f"تاریخچه: {labels.get(job.get('status'),job.get('status'))}؛ دریافت‌شده {len(progress[0])} / {len(job.get('codes',[]))}؛ ناموفق {len(progress[1])}")
+        if job.get('status') in {'requested','running'}:
+            st.caption("صف با بازخوانی صفحه پیگیری می‌شود؛ اگر جلو نرفت، اجرای موتور نسخه جدید و فعال بودن تاریخچه را بررسی کنید.")
+    report=saved['report']
+    st.warning("نتیجه زیر فقط تحلیل تاریخی است؛ قیمت زنده، صف فعلی و امکان ورود اکنون را تأیید نمی‌کند.")
+    st.write("تاریخ مبنای سابقه:",report['cutoff'],"| زمان محاسبه:",local_time(report['generated_at']))
+    st.write("نمادهای بررسی‌شده:",report['checked'],"| دارای بازه معتبر:",report['ready'],"| فاقد سابقه کافی/معتبر:",len(report['missing_codes']))
+    if report['missing_codes']:
+        st.info("برای نمادهای ناموجود، مسیر تاریخچه را بررسی یا دریافت اختیاری را فعال و دوباره محاسبه کنید. دریافت داده به معنی تشخیص انباشت نیست.")
+    columns=dict(ACCUMULATION_COLUMNS)
+    columns.pop('last_price',None)
+    columns.pop('accumulation.asof',None)
+    columns.pop('accumulation.assessed_at',None)
+    columns={'symbol':'نماد','historical_close_rials':'پایانی آخرین جلسه سابقه (ریال)',**columns}
+    show_table(expand_context(pd.DataFrame(report['rows'])),columns)
+    st.download_button("دریافت گزارش تاریخی انباشت",data=json.dumps(report,ensure_ascii=False,allow_nan=False,indent=2).encode('utf-8'),
+                       file_name="accumulation_history_report.json",mime="application/json",key="download_accumulation_history")
+
+
 def render_evaluation(view_settings,status):
     st.subheader("مقایسه سیگنال اولیه و تأیید سطح ۱")
     st.caption("گزارش فقط با فشردن دکمه ساخته می‌شود؛ دریافت داده یا ارسال سفارش انجام نمی‌دهد. نتیجه بر پایه داده ذخیره‌شده است و با بازخوانی صفحه خودکار به‌روز نمی‌شود.")
@@ -420,7 +487,9 @@ def render() -> None:
         st.subheader("انباشت احتمالی ۲۰ / ۴۰ جلسه و شکست محدوده ثابت")
         st.info("این بررسی از جلسات کامل قبل استفاده می‌کند؛ ۲۰ و ۴۰ جلسه تقریب یک و دو ماه معاملاتی‌اند. عبور امروز «اولیه» است؛ تأیید روزانه به آخرین و پایانی جلسه کامل، حجم و تقاضای حقیقی نیاز دارد. خرید کامل بازیگر یا رشد آینده قابل اثبات نیست.")
         st.caption("نتیجه مستقل از شروط قبلی خرید است. محدوده شکست پس از تشکیل ثابت می‌ماند؛ داده ناقص با صفر پر نمی‌شود و وضعیت هر بازه جدا نمایش داده می‌شود. شکست تأییدشده قدیمی به معنی مجوز ورود فعلی نیست.")
-        show_table(stocks,ACCUMULATION_COLUMNS)
+        render_historical_accumulation(view_settings,status,stocks)
+        with st.expander("آخرین snapshot موتور؛ ممکن است مربوط به نسخه قبلی باشد"):
+            show_table(stocks,ACCUMULATION_COLUMNS)
 
 
 render()
