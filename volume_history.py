@@ -10,6 +10,7 @@ import time
 from config import TEHRAN
 from history import HistoryClient, HistoryCooldown, HistoryStore, parse_clients, parse_prices
 from history_features import daily_features, with_live_ratios
+from accumulation import build_accumulation_history
 
 log = logging.getLogger(__name__)
 
@@ -68,6 +69,7 @@ class VolumeHistory:
         context = daily_features(document['payload'], client_payload, code, day)
         values = _baseline_from_context(context)
         values['daily_context'] = context
+        values['accumulation_context']=build_accumulation_history(document['payload'],client_payload,code,day,self.settings)
         self.cache[key] = values
         self.documents[key] = document
         if client_payload is not None and context['client_status'] == 'ready':

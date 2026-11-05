@@ -1,6 +1,7 @@
 """Pure presentation helpers for persisted context; never download or infer missing data."""
 import json
 import pandas as pd
+from accumulation_view import COLUMNS as ACCUMULATION_COLUMNS
 
 ESSENTIAL_COLUMNS={
     'symbol':'نماد','sector_name':'صنعت',
@@ -100,17 +101,24 @@ def expand_context(frame):
     if frame.empty:return frame.copy()
     records=[]
     for row in frame.to_dict('records'):
-        for column,prefix in (('essential_json','essential'),('daily_context_json','daily'),('same_time_json','same_time'),('entry_quality_json','entry')):
+        for column,prefix in (('essential_json','essential'),('daily_context_json','daily'),('same_time_json','same_time'),('entry_quality_json','entry'),('accumulation_json','accumulation')):
             status_key=prefix+'.'+('same_time_status' if prefix=='same_time' else 'status')
             row[status_key]='not_assessed'
-            if prefix=='entry':
-                for name in ENTRY_COLUMNS:
-                    if name.startswith('entry.') and name!=status_key:row[name]=None
+            if prefix in {'entry','accumulation'}:
+                for name in ENTRY_COLUMNS if prefix=='entry' else ACCUMULATION_COLUMNS:
+                    if name.startswith(prefix+'.') and name!=status_key:row[name]=None
+                if prefix=='accumulation':row['accumulation.state']='not_assessed'
             try:
                 raw=row.get(column)
                 values=json.loads(raw) if isinstance(raw,str) else {}
                 if isinstance(values,dict):
                     row.update({prefix+'.'+key:value for key,value in values.items() if not isinstance(value,(dict,list))})
+                    if prefix=='accumulation':
+                        if isinstance(values.get('reasons'),list):row['accumulation.reasons']=';'.join(str(r) for r in values['reasons'])
+                        for profile in values.get('profiles',[]):
+                            if isinstance(profile,dict) and profile.get('window') in (20,40):
+                                row.update({'accumulation.profile'+str(profile['window'])+'.'+key:value for key,value in profile.items()
+                                            if not isinstance(value,(dict,list))})
                     if prefix=='entry':
                         reasons=values.get('reasons')
                         if isinstance(reasons,list):row['entry.reasons']=';'.join(str(reason) for reason in reasons)

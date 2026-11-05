@@ -140,6 +140,12 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                                     entry.update(status="blocked",entry_score=None,limits_passed=None,
                                                  reasons=list(entry.get("reasons",[]))+["outside_trading_session"])
                                     metric.entry_quality_json=json.dumps(entry,ensure_ascii=False,allow_nan=False)
+                        if not demo and guard_closed:
+                            for metric in result.stocks:
+                                if metric.accumulation_json:
+                                    pattern=json.loads(metric.accumulation_json)
+                                    pattern.update(status="blocked",reasons=list(pattern.get("reasons",[]))+["outside_trading_session"])
+                                    metric.accumulation_json=json.dumps(pattern,ensure_ascii=False,allow_nan=False)
                         created = db.persist(result,source=state["source"],assessment_at=datetime.now(UTC))
                         for candidate in created:
                             dispatcher.enqueue(candidate)

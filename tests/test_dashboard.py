@@ -25,7 +25,7 @@ def test_dashboard_renders_actual_demo_batch(tmp_path, monkeypatch):
     app = AppTest.from_file(str(dashboard_path)).run(timeout=20)
     assert len(app.exception) == 0
     assert len(app.dataframe) >= 6
-    assert [tab.label for tab in app.tabs][6:]==['وضعیت جاری سیگنال‌ها','ارزیابی سیگنال‌ها','کیفیت نقطه ورود']
+    assert [tab.label for tab in app.tabs][6:]==['وضعیت جاری سیگنال‌ها','ارزیابی سیگنال‌ها','کیفیت نقطه ورود','انباشت و شکست']
     assert len(app.dataframe[0].value) == 4  # sector latest batch
     assert len(app.dataframe[1].value) == 4  # stock latest batch
     assert len(app.dataframe[2].value) == state["signals"]
@@ -34,6 +34,9 @@ def test_dashboard_renders_actual_demo_batch(tmp_path, monkeypatch):
     assert app.dataframe[3].value["خالص حقوقی (تومان)"].notna().any()
     assert "تأیید سطح ۱" in app.dataframe[2].value.columns
     assert "وضعیت حجم هم‌ساعت" in app.dataframe[5].value.columns
+    pattern=[frame.value for frame in app.dataframe if 'وضعیت انباشت و شکست' in frame.value.columns and 'خالص حقیقی تومان (۴۰ جلسه)' in frame.value.columns][0]
+    assert pattern['کف محدوده (ریال)'].isna().all()
+    assert pattern['وضعیت انباشت و شکست'].eq('داده ناکافی').all()
     assert "امتیاز کیفیت ورود (۰–۱۰۰)" in app.dataframe[1].value.columns
     assert "امتیاز کیفیت ورود (۰–۱۰۰)" in app.dataframe[2].value.columns
     entry_frames=[frame.value for frame in app.dataframe if "VWAP جلسه (ریال)" in frame.value.columns]
@@ -68,7 +71,7 @@ def test_dashboard_builds_report_on_demand_and_invalidates_changed_costs(tmp_pat
     assert any('هزینه‌های فعلی' in item.value for item in app.caption)
 
 
-def test_empty_database_has_nine_tabs_and_reports_unknown_without_zero_success(tmp_path,monkeypatch):
+def test_empty_database_has_ten_tabs_and_reports_unknown_without_zero_success(tmp_path,monkeypatch):
     from database import Database
     from app import write_status
     for name in list(os.environ):
@@ -79,7 +82,7 @@ def test_empty_database_has_nine_tabs_and_reports_unknown_without_zero_success(t
     monkeypatch.setenv('TSE_STATUS_PATH',str(settings.status_path))
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
     assert not app.exception
-    assert len(app.tabs)==9
+    assert len(app.tabs)==10
     assert any('این وضعیت‌ها آخرین بررسی ذخیره‌شده‌اند' in item.value for item in app.warning)
     app.button(key='build_comparative_report').click().run(timeout=20)
     assert not app.exception

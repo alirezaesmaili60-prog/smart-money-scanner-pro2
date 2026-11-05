@@ -247,3 +247,13 @@ of the new optional mode remains outstanding. Uploaded captures are not publishe
 - Individual source freshness is checked directly against analysis time; batch/source age allowances cannot accumulate intoa complete entry score. Legacy snapshots missing individual clocks remain unavailable.
 - The budget is an editable nominal assumption beforefees. Best-level depth is a snapshot, not guaranteed full-book fillability. No calibrated return probability, support/resistance structure, stoploss or automaticorder was added.
 - No real TSETMC/Telegram request or GitHub/environment publication occurred. Native Windows Tk rendering remains untested in this Linux environment; process/budget and offline engine/dashboard paths were tested.
+
+## Accumulation ranges and fixed-anchor breakout engine (draft)
+
+- Full suite: 443 tests passed; dependency and whitespace checks passed.
+- Past-only 20/40 observed-session profiles use validated matched daily client/price rows. Missing coverage remains unknown, not negative/zero; current/future rows, reference breaks, stale data and incompatible policies cannot establish a valid range.
+- Breakout episodes use ranges ending before the breakout session. Completed last/reference-close, prior30volume and real-demand confirmation are distinct from provisional live crosses. Frozen anchors survive later rolling-range changes; failure, retest, pressure and tracking expiry remain explicit.
+- Integration reuses existing local daily-history responses with no extra acquisition. Tests cover cached context, unchanged old smart score/eligibility, immutable initial/event evidence, nullable legacy migration, lossless snapshot replay and ten dashboard tabs.
+- Tests include no-lookahead, missing middle clients, limited40session coverage, false isolated inflow, wide ranges, failed attempts, price-reference changes, numeric overflow and fixed-anchor reconstruction after restart.
+- Heuristic accumulation is not owner identification or proof buying finished. Live attempts are provisional; no new autonomous buy/order, calibrated probability, profit claim or independent accumulation alert stream was added.
+- No live TSETMC/Telegram calls, native Windows validation, GitHub push or environment publication occurred in this step.

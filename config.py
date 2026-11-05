@@ -51,6 +51,15 @@ class Settings:
     entry_vwap_max_premium_percent: float = 1.5
     entry_daily_participation_max: float = 0.01
     entry_window_participation_max: float = 0.10
+    accumulation_range_max_percent: float = 20.
+    accumulation_drift_max_percent: float = 12.
+    accumulation_positive_fraction: float = .60
+    accumulation_net_turnover_min: float = .03
+    accumulation_near_percent: float = 2.
+    accumulation_break_buffer_percent: float = .5
+    accumulation_fail_buffer_percent: float = .5
+    accumulation_break_volume_min: float = 1.8
+    accumulation_tracking_sessions: int = 5
     price_change_min: float = -2
     price_change_max: float = 3
     exceptional_inflow_min: float = 5_000_000_000
@@ -101,6 +110,19 @@ class Settings:
             raise ValueError("Entry participation caps must be in (0,1]")
         if self.entry_spread_max_bps>10000 or self.entry_vwap_max_premium_percent>100:
             raise ValueError("Entry spread/distance limits exceed valid ranges")
+        for name in ("accumulation_range_max_percent","accumulation_drift_max_percent","accumulation_positive_fraction",
+                     "accumulation_net_turnover_min","accumulation_near_percent","accumulation_break_buffer_percent",
+                     "accumulation_fail_buffer_percent","accumulation_break_volume_min"):
+            value=getattr(self,name)
+            if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value<=0:
+                raise ValueError(name+" must be finite and positive")
+        if not .5<=self.accumulation_positive_fraction<=1 or self.accumulation_net_turnover_min>1:
+            raise ValueError("Invalid accumulation flow fractions")
+        if any(getattr(self,k)>100 for k in ("accumulation_range_max_percent","accumulation_drift_max_percent",
+               "accumulation_near_percent","accumulation_break_buffer_percent","accumulation_fail_buffer_percent")):
+            raise ValueError("Invalid accumulation price limits")
+        if isinstance(self.accumulation_tracking_sessions,bool) or not isinstance(self.accumulation_tracking_sessions,int) or not 1<=self.accumulation_tracking_sessions<=20:
+            raise ValueError("accumulation_tracking_sessions must be in [1,20]")
         if not 2 <= self.confirmation_cycles <= 100:
             raise ValueError("confirmation_cycles must be in [2,100]")
         if not 2 <= self.same_time_min_sessions <= self.same_time_lookback_sessions <= 60:

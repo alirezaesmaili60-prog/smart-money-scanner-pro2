@@ -65,6 +65,17 @@ def _entry_summary(payload: dict) -> str:
         return "Entry quality (separate): unavailable\n"
 
 
+def _accumulation_summary(payload: dict) -> str:
+    try:
+        raw=payload.get("accumulation_json")
+        if raw is None and isinstance(payload.get("evidence_json"),str):
+            raw=json.loads(payload["evidence_json"]).get("accumulation_json")
+        context=json.loads(raw) if isinstance(raw,str) else {}
+        if not isinstance(context,dict):context={}
+        return f"Accumulation/breakout (separate): {context.get('state','not_assessed')} | {context.get('confirmation','none')}\n"
+    except (TypeError,ValueError,AttributeError):return "Accumulation/breakout (separate): unavailable\n"
+
+
 def _event_message(event: dict) -> str:
     """Frozen upgrade evidence, never a replacement initial buy candidate."""
     at = event.get("timestamp")
@@ -84,7 +95,7 @@ def _event_message(event: dict) -> str:
             f"Observed price (rials): {price_text}\n"
             f"Level-1 confirmation: {event.get('level_one_confirmation') or 'confirmed'}\n"
             f"Reason: {event.get('reason') or 'confirmation upgraded'}\n"
-            +_entry_summary(event)+
+            +_entry_summary(event)+_accumulation_summary(event)+
             "This updates a previous candidate; it is not a new buy order. No order was submitted.")
 
 
@@ -106,7 +117,7 @@ def _message(signal: dict) -> str:
             f"Transfer reasons: {signal.get('transfer_reason') or 'not assessed'}\n"
             f"Level-1 confirmation: {signal.get('level_one_confirmation') or 'unavailable'}\n"
             f"Level-1 reasons: {signal.get('level_one_reasons') or 'not assessed'}\n"
-            f"Reason: {signal['reason']}\n"+_entry_summary(signal)+"No order was submitted.")
+            f"Reason: {signal['reason']}\n"+_entry_summary(signal)+_accumulation_summary(signal)+"No order was submitted.")
 
 
 class TelegramDispatcher:

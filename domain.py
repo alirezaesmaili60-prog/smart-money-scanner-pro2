@@ -41,6 +41,9 @@ class StockSnapshot:
     shares_outstanding: float | None = None
     free_float_shares: float | None = None
     source_timestamp: str | None = None
+    day_high_price: float | None = None
+    day_low_price: float | None = None
+    accumulation_context: dict | None = None
     daily_context: dict | None = None
     same_time_context: dict | None = None
 

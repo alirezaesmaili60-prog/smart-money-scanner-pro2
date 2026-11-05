@@ -28,6 +28,7 @@ def demo_snapshot(timestamp: datetime, tick: int) -> MarketSnapshot:
             best_ask_volume=100_000, best_bid_volume=100_000,
             best_bid_price=price, best_ask_price=price + 1,
             source_timestamp=timestamp.isoformat(),
+            day_high_price=price*1.03,day_low_price=price*.97,
             instrument_type="equity", trading_status="active",
         ))
     return MarketSnapshot(timestamp, stocks, timestamp, timestamp, source="demo")

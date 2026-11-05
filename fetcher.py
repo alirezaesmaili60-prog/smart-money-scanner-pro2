@@ -51,6 +51,8 @@ class MarketRow:
     instrument_type: str | None = None
     trade_count: int | None = None
     shares_outstanding: float | None = None
+    day_high_price: float | None = None
+    day_low_price: float | None = None
 
 
 @dataclass(frozen=True)
@@ -192,6 +194,8 @@ def parse_market_watch(payload: str) -> dict[str, MarketRow]:
                 instrument_type=instrument_type,
                 trade_count=_count(fields[8], "trade_count"),
                 shares_outstanding=_number(fields[21], "shares_outstanding"),
+                day_high_price=_number(fields[12], "day_high_price"),
+                day_low_price=_number(fields[11], "day_low_price"),
             )
     if not result:
         raise PayloadError("No full legacy market rows; endpoint/schema may have changed")
@@ -397,6 +401,7 @@ class TSEFetcher:
                 institutional_buy_count=client.institutional_buy_count,
                 institutional_sell_count=client.institutional_sell_count,
                 trade_count=row.trade_count, shares_outstanding=row.shares_outstanding,
+                day_high_price=row.day_high_price,day_low_price=row.day_low_price,
                 best_ask_volume=best.best_ask_volume if best else None,
                 best_bid_volume=best.best_bid_volume if best else None,
                 best_bid_price=best.best_bid_price if best else None,

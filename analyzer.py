@@ -26,6 +26,7 @@ from signal_quality import assess
 from level_one import LevelOne
 from confirmation import confirm_level_one
 from entry_quality import assess_entry
+from accumulation import assess_accumulation
 
 TEHRAN = ZoneInfo("Asia/Tehran")
 UTC = timezone.utc
@@ -73,6 +74,7 @@ class StockMetric:
     level_one_confirmation: str = "insufficient_data"
     level_one_reasons: str = "not_assessed"
     entry_quality_json: str | None = None
+    accumulation_json: str | None = None
 
 
 @dataclass
@@ -283,6 +285,10 @@ class Analyzer:
         elif stock.source_timestamp is None and valid and not quality:
             entry.update(status="unavailable",entry_score=None,limits_passed=None)
             entry["reasons"].append("symbol_clock_unavailable")
+        accumulation=assess_accumulation(stock,timestamp=symbol_timestamp,
+                     quality_ok=valid and not quality and entry_fresh and stock.source_timestamp is not None,
+                     queue_status=queue,settings=self.settings)
+        accumulation["assessed_at"]=entry_now.isoformat()
         return StockMetric(
             timestamp=timestamp, inscode=stock.inscode, symbol=stock.symbol,
             sector_code=stock.sector_code, sector_name=stock.sector_name,
@@ -298,6 +304,7 @@ class Analyzer:
             same_time_json=json.dumps(same_time,ensure_ascii=False,allow_nan=False),
             level_one_confirmation=confirmation,level_one_reasons=reasons,
             entry_quality_json=json.dumps(entry,ensure_ascii=False,allow_nan=False),
+            accumulation_json=json.dumps(accumulation,ensure_ascii=False,allow_nan=False),
         )
 
     def analyze(self, snapshot: MarketSnapshot, *, now: datetime | None = None) -> AnalysisResult:

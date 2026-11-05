@@ -38,6 +38,7 @@ def test_market_columns_and_orderbook_are_not_confused():
     assert (row.symbol, row.sector_code, row.last_price, row.previous_close) == ("نمونه", "27", 1010, 1000)
     assert (row.total_volume, row.base_volume, row.turnover_rials, row.upper_limit) == (20000, 10000, 20100000, 1030)
     assert row.trade_count==50 and row.shares_outstanding==1_000_000
+    assert row.day_low_price==980 and row.day_high_price==1020
     best = parse_orderbook(MARKET)["123"]
     assert (best.best_bid_volume, best.best_ask_volume, best.best_bid_price, best.best_ask_price) == (4000, 5000, 1010, 1020)
     assert parse_orderbook("@@" + market_row()) == {}
@@ -87,6 +88,7 @@ def test_fetch_joins_by_inscode_and_leaves_unknown_metadata_unknown():
             stock = snapshot.stocks[0]
             assert stock.inscode == "123"
             assert stock.source_timestamp==NOW.isoformat()
+            assert stock.day_low_price==980 and stock.day_high_price==1020
             assert stock.trade_count==50 and stock.institutional_buy_volume==8000
             assert stock.best_ask_volume == 5000
             assert stock.best_bid_price == 1010

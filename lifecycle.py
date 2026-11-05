@@ -20,7 +20,7 @@ def evidence(metric, *, source='unknown', rules_version=None):
         'last_price', 'buyer_power', 'per_capita_buy', 'volume_ratio', 'net_real_inflow',
         'net_real_volume', 'inflow_5m', 'inflow_10m', 'queue_status', 'quality', 'eligible',
         'reason', 'level_one_confirmation', 'level_one_reasons', 'essential_json',
-        'daily_context_json', 'same_time_json', 'entry_quality_json')}
+        'daily_context_json', 'same_time_json', 'entry_quality_json', 'accumulation_json')}
     for key, value in values.items():
         if isinstance(value, float) and not math.isfinite(value):
             values[key] = None
