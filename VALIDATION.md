@@ -266,3 +266,11 @@ of the new optional mode remains outstanding. Uploaded captures are not publishe
 - Optional explicit acquisition uses a bounded atomic local-file mailbox and the existing single ratelimited history client in the local engine. The queue is serviced outside market hours; UI performs no HTTP. Tests inject a fake client and cover closedmarket completion, failures, idempotence, bounds and scheduling limits.
 - Progress updates refresh only the requested historical report; cutoff/source/parameters are bound to sessionstate. Fresh price, tradability or presententry confirmation is never inferred from this report.
 - No live TSETMC/Telegram call, GitHub push or environment publication occurred; Windows-native interaction and current endpoint availability remain for local verification.
+
+## Automatic all-symbol historical accumulation (draft)
+
+- Full suite:459 tests passed; dependency and whitespace checks passed.
+- The default automatic mode covers every retained local instrument, including those absent from the latestbatch. Cached catalog reads are merged with current metadata so an initiallyempty catalog cannot hide newly received symbols.
+- Report/request bounds now support10000 IDs without silent500-symbol truncation; mailbox sizing includes full progress arrays. Existing request rate, concurrency and retry rules are unchanged.
+- UI analysis runs once per source/date/parameter universe and every5minutes while the dashboard session runs. Normalreruns do not repeat the complete study; downloadprogress refreshes only changed IDs and preserves allother rows.
+- Tests cover650-symbol automatic UI/report/request coverage,6000-code mailboxprogress, active-request extension/idempotence, incremental merges, refresh caching, manualfallback and catalog metadata/initialstartup behavior. UI sends noHTTP; no real TSETMC/Telegram requests or externalpublication occurred.

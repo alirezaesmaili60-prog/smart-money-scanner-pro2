@@ -11,7 +11,7 @@ from config import TEHRAN
 from history import HistoryClient, HistoryCooldown, HistoryStore, parse_clients, parse_prices
 from history_features import daily_features, with_live_ratios
 from accumulation import build_accumulation_history
-from history_request import read_request,update_request
+from history_request import read_request,update_request,MAX_HISTORY_SYMBOLS
 
 log = logging.getLogger(__name__)
 
@@ -66,7 +66,7 @@ class VolumeHistory:
         if job.get('status') not in {'requested','running'}:return
         codes=job.get('codes')
         if (job.get('database')!=str(Path(self.settings.database_path).resolve()) or not isinstance(codes,list)
-                or not 1<=len(codes)<=500 or any(not isinstance(c,str) or not c.isdigit() or len(c)>40 for c in codes)):
+                or not 1<=len(codes)<=MAX_HISTORY_SYMBOLS or any(not isinstance(c,str) or not c.isdigit() or len(c)>40 for c in codes)):
             update_request(self.settings.database_path,job.get('id'),dict(status='failed',error='invalid_history_request'));return
         day=datetime.now(timezone.utc).astimezone(TEHRAN).date()
         downloaded=[];failed=[];scheduled=0

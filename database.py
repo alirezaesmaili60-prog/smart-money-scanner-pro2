@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from filelock import FileLock
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, UniqueConstraint, create_engine, delete, event, select, update
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, UniqueConstraint, create_engine, delete, event, select, update, func
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
@@ -486,6 +486,14 @@ class Database:
         with self.engine.connect() as connection:
             rows = connection.execute(select(table).order_by(table.c.timestamp.desc(), table.c.id.desc()).limit(limit))
             return [dict(row) for row in rows.mappings()]
+
+    def known_symbols(self):
+        """Latest metadata for every retained instrument, not just the newest batch."""
+        latest=select(StockMetricLog.inscode,func.max(StockMetricLog.timestamp).label('at')).group_by(StockMetricLog.inscode).subquery()
+        query=select(StockMetricLog.inscode,StockMetricLog.symbol,StockMetricLog.sector_name).join(
+            latest,(StockMetricLog.inscode==latest.c.inscode)&(StockMetricLog.timestamp==latest.c.at)).order_by(StockMetricLog.inscode)
+        with self.engine.connect() as connection:
+            return [dict(row) for row in connection.execute(query).mappings()]
 
     def cleanup(self, now: datetime) -> None:
         cutoff = utc(now) - timedelta(days=self.settings.retention_days)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -159,9 +160,16 @@ def lifecycle_table(rows,*,events=False):
     st.dataframe(visible,hide_index=True,use_container_width=True)
 
 
+@st.cache_data(ttl=300,show_spinner=False)
+def known_symbol_catalog(database_path):
+    database=Database(replace(Settings.from_env(),database_path=Path(database_path)))
+    try:return database.known_symbols()
+    finally:database.close()
+
+
 def render_historical_accumulation(view_settings,status,stocks):
-    from accumulation_history import historical_report
-    from history_request import submit_request,read_request
+    from accumulation_history import historical_report,merge_reports
+    from history_request import submit_request,read_request,MAX_HISTORY_SYMBOLS
     from config import TEHRAN
     st.subheader("محاسبه مستقل از دریافت زنده")
     st.caption("این محاسبه سوابق سیگنال را تغییر نمی‌دهد و نتیجه آن تاریخی است؛ به معنی وضعیت زنده یا مجوز خرید نیست.")
@@ -169,7 +177,13 @@ def render_historical_accumulation(view_settings,status,stocks):
         st.info("برای انتخاب نماد، ابتدا باید فهرست نمادها در پایگاه محلی موجود باشد.")
         return
     options={str(row['inscode']):dict(inscode=str(row['inscode']),symbol=row.get('symbol',str(row['inscode'])),sector_name=row.get('sector_name','')) for row in stocks.to_dict('records')}
-    codes=st.multiselect("نمادهای بررسی تاریخی (حداکثر ۵۰۰)",options=list(options),default=list(options)[:20],
+    all_symbols=st.checkbox("بررسی خودکار همه نمادها",value=True,key="accumulation_all_symbols")
+    if all_symbols:
+        codes=sorted(options)
+        st.info(f"همه {len(codes)} نماد موجود در پایگاه محلی بررسی می‌شوند؛ انتخاب دستی لازم نیست. پوشش کل بازار از این تعداد نتیجه نمی‌شود.")
+        st.caption("تحلیل محلی هنگام بازشدن صفحه و سپس هر ۵ دقیقه تازه می‌شود؛ دکمه زیر بازخوانی فوری است. دریافت کمبودها همچنان اختیاری و صف‌بندی‌شده است.")
+    else:
+        codes=st.multiselect("نمادهای بررسی تاریخی",options=list(options),default=list(options)[:20],
                          format_func=lambda code:options[code]['symbol']+" — "+code,key="accumulation_history_symbols")
     day=st.date_input("بررسی جلسات کامل قبل از تاریخ",value=datetime.now(timezone.utc).astimezone(TEHRAN).date(),
                       max_value=datetime.now(timezone.utc).astimezone(TEHRAN).date(),key="accumulation_history_cutoff")
@@ -183,27 +197,43 @@ def render_historical_accumulation(view_settings,status,stocks):
     st.caption("برای دریافت اختیاری، موتور نسخه جدید باید در حالت زنده روشن باشد؛ باز بودن بازار لازم نیست. درخواست‌ها محدود و فاصله‌دارند. این صفحه خودش به بازار وصل نمی‌شود.")
     params={name:getattr(local_settings,name) for name in vars(local_settings) if name.startswith('accumulation_')}
     key=(str(Path(local_settings.database_path).resolve()),str(local_settings.evaluation_history_path),tuple(codes),day.isoformat(),source,json.dumps(params,sort_keys=True))
-    if st.button("محاسبه انباشت از تاریخچه",key="calculate_accumulation_history"):
-        if not codes or len(codes)>500:
-            st.error("بین ۱ تا ۵۰۰ نماد انتخاب کنید.")
-        else:
-            try:
-                with st.spinner("در حال بررسی تاریخچه‌های محلی..."):
-                    report=historical_report(local_settings,[options[c] for c in codes],as_of=day,source=source)
-                st.session_state['accumulation_history_result']=dict(key=key,report=report,job_id=None,progress=None)
-                if fetch and can_request and report['missing_codes']:
-                    job=submit_request(local_settings.database_path,report['missing_codes'])
-                    st.session_state['accumulation_history_result']['job_id']=job['id']
-            except Exception as exc:
-                st.error(f"محاسبه یا ثبت درخواست ممکن نشد ({type(exc).__name__}). مسیرها یا درخواست در حال اجرای قبلی را بررسی کنید.")
+    force=st.button("محاسبه انباشت از تاریخچه",key="calculate_accumulation_history")
+    previous=st.session_state.get('accumulation_history_result')
+    same_key=previous is not None and previous['key']==key
+    auto_due=all_symbols and (not same_key or time.monotonic()-previous.get('calculated_at',0)>=300)
+    if not codes or len(codes)>MAX_HISTORY_SYMBOLS:
+        st.error("فهرست نمادها خالی یا بزرگ‌تر از ظرفیت بررسی است؛ حالت انتخاب دستی را بررسی کنید.")
+        return
+    if force or auto_due:
+        try:
+            with st.spinner("در حال بررسی تاریخچه‌های محلی همه نمادهای انتخاب‌شده..."):
+                report=historical_report(local_settings,[options[c] for c in codes],as_of=day,source=source)
+            st.session_state['accumulation_history_result']=dict(key=key,report=report,
+                job_id=previous.get('job_id') if same_key else None,
+                progress=previous.get('progress') if same_key else None,
+                fetch_requested=previous.get('fetch_requested',False) if same_key else False,
+                calculated_at=time.monotonic())
+        except Exception as exc:
+            st.error(f"محاسبه ممکن نشد ({type(exc).__name__}). مسیرها و تاریخچه محلی را بررسی کنید.")
     saved=st.session_state.get('accumulation_history_result')
     if not saved or saved['key']!=key:return
+    if fetch and can_request and saved['report']['missing_codes'] and (force or not saved.get('fetch_requested')):
+        try:
+            job=submit_request(local_settings.database_path,saved['report']['missing_codes'],extend=all_symbols)
+            saved.update(job_id=job['id'],fetch_requested=True)
+        except ValueError:
+            st.warning("درخواست قبلی هنوز فعال است یا کدها برای دریافت معتبر نیستند؛ پس از پایان آن دوباره تلاش کنید.")
     job=read_request(local_settings.database_path)
     if saved.get('job_id') and job.get('id')==saved['job_id']:
         progress=(tuple(job.get('downloaded',[])),tuple(job.get('failed',[])))
         if progress!=saved.get('progress') and (progress[0] or progress[1]):
             try:
-                saved['report']=historical_report(local_settings,[options[c] for c in codes],as_of=day,source=source)
+                old=saved.get('progress') or ((),())
+                changed=(set(progress[0])-set(old[0])) | (set(progress[1])-set(old[1]))
+                changed=changed & set(codes)
+                if changed:
+                    updates=historical_report(local_settings,[options[c] for c in codes if c in changed],as_of=day,source=source)
+                    saved['report']=merge_reports(saved['report'],updates)
                 saved['progress']=progress
             except Exception as exc:st.warning(f"بازخوانی تاریخچه دریافت‌شده ممکن نشد ({type(exc).__name__}).")
         labels={'requested':'در انتظار موتور','running':'در حال دریافت','completed':'دریافت تمام شد','completed_with_errors':'دریافت با بعضی خطاها پایان یافت','failed':'درخواست نامعتبر'}
@@ -487,7 +517,15 @@ def render() -> None:
         st.subheader("انباشت احتمالی ۲۰ / ۴۰ جلسه و شکست محدوده ثابت")
         st.info("این بررسی از جلسات کامل قبل استفاده می‌کند؛ ۲۰ و ۴۰ جلسه تقریب یک و دو ماه معاملاتی‌اند. عبور امروز «اولیه» است؛ تأیید روزانه به آخرین و پایانی جلسه کامل، حجم و تقاضای حقیقی نیاز دارد. خرید کامل بازیگر یا رشد آینده قابل اثبات نیست.")
         st.caption("نتیجه مستقل از شروط قبلی خرید است. محدوده شکست پس از تشکیل ثابت می‌ماند؛ داده ناقص با صفر پر نمی‌شود و وضعیت هر بازه جدا نمایش داده می‌شود. شکست تأییدشده قدیمی به معنی مجوز ورود فعلی نیست.")
-        render_historical_accumulation(view_settings,status,stocks)
+        try:
+            catalog=pd.DataFrame(known_symbol_catalog(str(view_settings.database_path)))
+        except Exception:
+            st.warning("خواندن فهرست کامل محلی ممکن نشد؛ فعلاً نمادهای آخرین snapshot بررسی می‌شوند.")
+            catalog=stocks
+        if not stocks.empty and "inscode" in stocks:
+            current=stocks[[name for name in ("inscode","symbol","sector_name") if name in stocks]]
+            catalog=pd.concat([catalog,current],ignore_index=True).drop_duplicates("inscode",keep="last")
+        render_historical_accumulation(view_settings,status,catalog)
         with st.expander("آخرین snapshot موتور؛ ممکن است مربوط به نسخه قبلی باشد"):
             show_table(stocks,ACCUMULATION_COLUMNS)
 

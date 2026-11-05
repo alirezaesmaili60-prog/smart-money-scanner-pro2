@@ -63,11 +63,11 @@ def test_dashboard_builds_report_on_demand_and_invalidates_changed_costs(tmp_pat
     app.button(key='build_comparative_report').click().run(timeout=20)
     assert not app.exception
     assert app.session_state['comparative_report']['report']['protocol']
-    assert len(app.get('download_button'))==1
+    assert any(item.proto.label=='دریافت گزارش JSON' for item in app.get('download_button'))
     assert any('هنوز نتیجه قابل ارزیابی نداریم' in item.value or 'هنوز رویداد کافی' in item.value for item in app.info)
     app.number_input(key='evaluation_buy_cost').set_value(41.0).run(timeout=20)
     assert not app.exception
-    assert len(app.get('download_button'))==0
+    assert not any(item.proto.label=='دریافت گزارش JSON' for item in app.get('download_button'))
     assert any('هزینه‌های فعلی' in item.value for item in app.caption)
 
 

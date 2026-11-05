@@ -17,7 +17,7 @@ from app import write_status
 from database import Database
 from analyzer import Analyzer
 from demo import demo_snapshot
-from history_request import submit_request,read_request
+from history_request import submit_request,read_request,MAX_HISTORY_SYMBOLS
 from volume_history import VolumeHistory
 
 
@@ -129,7 +129,7 @@ def test_failed_history_job_reports_failure_not_fake_completion(tmp_path,monkeyp
 
 def test_job_bounds_identity_and_queue_rate_limit(tmp_path):
     s=settings(tmp_path)
-    for codes in ([],['../1'],['x'],[str(n) for n in range(501)]):
+    for codes in ([],['../1'],['x'],[str(n) for n in range(MAX_HISTORY_SYMBOLS+1)]):
         with pytest.raises(ValueError):submit_request(s.database_path,codes)
     service=VolumeHistory(s,client=object())
     job=submit_request(s.database_path,[str(n) for n in range(1,20)])

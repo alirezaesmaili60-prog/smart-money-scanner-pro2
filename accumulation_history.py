@@ -12,6 +12,7 @@ import math
 
 from accumulation import VERSION,build_accumulation_history
 from config import TEHRAN
+from history_request import MAX_HISTORY_SYMBOLS
 
 
 def _payloads(prices,clients):
@@ -54,7 +55,7 @@ def historical_report(settings,symbols,*,as_of=None,source='live'):
     if day>datetime.now(timezone.utc).astimezone(TEHRAN).date():raise ValueError('Future historical cutoff is not allowed')
     if source not in {'live','demo'}:raise ValueError('Unknown source')
     items=list(symbols)
-    if len(items)>500:raise ValueError('At most 500 symbols per report')
+    if len(items)>MAX_HISTORY_SYMBOLS:raise ValueError('Historical report symbol limit exceeded')
     database=Path(settings.database_path).resolve()
     history_path=Path(getattr(settings,'evaluation_history_path',None) or database.parent/'data'/'history.sqlite3').expanduser().resolve()
     cache=database.parent/'data'/'volume_history'
@@ -131,3 +132,17 @@ def historical_report(settings,symbols,*,as_of=None,source='live'):
                 checked=len(rows),ready=sum(json.loads(r['accumulation_json'])['status']=='ready' for r in rows),
                 limitations=['No fresh quote or live entry confirmation is inferred. Original database rows and signals are unchanged.',
                              'Observed sessions and historical revisions are not a certified point-in-time exchange calendar.'])
+
+
+def merge_reports(previous,updated):
+    """Refresh changed symbols only; never recompute the entire universe per download."""
+    if any(previous.get(k)!=updated.get(k) for k in ('cutoff','source','database','history_database')):
+        raise ValueError('Historical report sources do not match')
+    changes={row['inscode']:row for row in updated['rows']}
+    merged=dict(previous)
+    merged['rows']=[changes.pop(row['inscode'],row) for row in previous['rows']]
+    if changes:raise ValueError('Unexpected symbols in incremental report')
+    merged['generated_at']=updated['generated_at']
+    merged['missing_codes']=[row['inscode'] for row in merged['rows'] if json.loads(row['accumulation_json'])['status']!='ready']
+    merged['ready']=len(merged['rows'])-len(merged['missing_codes'])
+    return merged
