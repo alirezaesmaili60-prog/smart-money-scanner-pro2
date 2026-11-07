@@ -25,7 +25,8 @@ def test_dashboard_renders_actual_demo_batch(tmp_path, monkeypatch):
     app = AppTest.from_file(str(dashboard_path)).run(timeout=20)
     assert len(app.exception) == 0
     assert len(app.dataframe) >= 6
-    assert [tab.label for tab in app.tabs][6:]==['وضعیت جاری سیگنال‌ها','ارزیابی سیگنال‌ها','کیفیت نقطه ورود','انباشت و شکست']
+    assert app.tabs[0].label=='داشبورد مدیریتی'
+    assert [tab.label for tab in app.tabs][7:]==['وضعیت جاری سیگنال‌ها','ارزیابی سیگنال‌ها','کیفیت نقطه ورود','انباشت و شکست']
     assert len(app.dataframe[0].value) == 4  # sector latest batch
     assert len(app.dataframe[1].value) == 4  # stock latest batch
     assert len(app.dataframe[2].value) == state["signals"]
@@ -71,7 +72,7 @@ def test_dashboard_builds_report_on_demand_and_invalidates_changed_costs(tmp_pat
     assert any('هزینه‌های فعلی' in item.value for item in app.caption)
 
 
-def test_empty_database_has_ten_tabs_and_reports_unknown_without_zero_success(tmp_path,monkeypatch):
+def test_empty_database_has_eleven_tabs_and_reports_unknown_without_zero_success(tmp_path,monkeypatch):
     from database import Database
     from app import write_status
     for name in list(os.environ):
@@ -82,7 +83,7 @@ def test_empty_database_has_ten_tabs_and_reports_unknown_without_zero_success(tm
     monkeypatch.setenv('TSE_STATUS_PATH',str(settings.status_path))
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
     assert not app.exception
-    assert len(app.tabs)==10
+    assert len(app.tabs)==11
     assert any('این وضعیت‌ها آخرین بررسی ذخیره‌شده‌اند' in item.value for item in app.warning)
     app.button(key='build_comparative_report').click().run(timeout=20)
     assert not app.exception

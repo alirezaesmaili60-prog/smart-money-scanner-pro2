@@ -274,3 +274,12 @@ of the new optional mode remains outstanding. Uploaded captures are not publishe
 - Report/request bounds now support10000 IDs without silent500-symbol truncation; mailbox sizing includes full progress arrays. Existing request rate, concurrency and retry rules are unchanged.
 - UI analysis runs once per source/date/parameter universe and every5minutes while the dashboard session runs. Normalreruns do not repeat the complete study; downloadprogress refreshes only changed IDs and preserves allother rows.
 - Tests cover650-symbol automatic UI/report/request coverage,6000-code mailboxprogress, active-request extension/idempotence, incremental merges, refresh caching, manualfallback and catalog metadata/initialstartup behavior. UI sends noHTTP; no real TSETMC/Telegram requests or externalpublication occurred.
+
+## Consolidated management dashboard (draft)
+
+- Full suite: 501 tests passed; dependency and whitespace checks passed.
+- New first tab intersects existing eligibility, valid quality, level-one confirmation, full entry coverage/limits and the latest confirmed lifecycle wave. No score threshold, original signal rule, schema or alert behavior changed.
+- Current results require live/running source, the trading session, matching engine/batch/lifecycle observations and fresh independent symbol timestamps. Missing, old, future, terminal or superseded evidence cannot promote a row.
+- Live breakout groups distinguish preliminary crosses, completed daily confirmation and retests. Historical accumulation reports cannot supply live confirmation or bypass other checks. Existing independent flow signals do not require an accumulation pattern.
+- Offline AppTest covers all eleven tabs, industry/group filters, selected-symbol evidence, disappearing invalidated candidates and removal of CSV export when inactive. Pure cases cover weak/partial/unknown entry states, timestamp boundaries, mixed batches and newest-wave precedence.
+- Chromium rendered the management table and downloaded its UTF-8 CSV using temporary synthetic local data; no JavaScript errors. Browser external requests were blocked. No real TSETMC/Telegram calls, GitHub push or environment publication occurred in this step; native Windows rendering remains untested here.

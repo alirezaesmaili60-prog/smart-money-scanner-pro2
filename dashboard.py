@@ -167,6 +167,73 @@ def known_symbol_catalog(database_path):
     finally:database.close()
 
 
+def render_management(stocks, signal_states, status, view_settings):
+    from management_view import management_candidates, COLUMNS, DETAIL_COLUMNS, GROUPS
+    result = management_candidates(stocks, signal_states, status, view_settings)
+    candidates = result['rows']
+    st.subheader("داشبورد مدیریتی بررسی خرید")
+    st.caption("فقط همگرایی شروط فعلی موتور، تأیید سطح ۱، کیفیت کامل ورود و سیگنال جاری تأییدشده نمایش داده می‌شود. این فهرست برای بررسی خرید است؛ سفارش ارسال نمی‌کند و تضمین بازده نیست.")
+    left, middle, right = st.columns(3)
+    left.metric("نامزدهای فعلی بررسی خرید", len(candidates))
+    right.metric("نمادهای آخرین دریافت", result['counts']['checked'])
+    daily_breaks = (candidates['management_group_code'].isin({'breakout_confirmed', 'breakout_retest'}).sum()
+                    if not candidates.empty else 0)
+    middle.metric("همراه شکست روزانه تأییدشده", int(daily_breaks))
+    with st.expander("مبنای انتخاب و علت خالی بودن فهرست"):
+        counts = result['counts']
+        st.write(f"شروط اولیه: {counts['eligible']} نماد؛ همراه تأیید سطح ۱: {counts['level_one']}؛ همراه کیفیت کامل ورود: {counts['entry_ready']}؛ دارای سیگنال معتبر و داده تازه: {counts['current']}.")
+        st.caption("این شمارش‌ها زنجیره فیلترها در آخرین داده ذخیره‌شده‌اند؛ تعداد نهایی فقط اعتبار فعلی را نشان می‌دهد. امتیاز بالا به‌تنهایی کافی نیست و آستانه امتیاز تازه‌ای اضافه نشده است.")
+        st.caption("تأیید سطح ۱ شامل تداوم داخل‌روزی، تداوم چندروزه، حجم هم‌ساعت و نبود هشدار الگوی انتقال است. نسبت حجم ۳۰ جلسه یک شاهد جداست و جای حجم هم‌ساعت را نمی‌گیرد.")
+        st.caption("انباشت احتمالی و نزدیکی به سقف محدوده به‌تنهایی خرید نیستند. شواهد شکست فقط از تحلیل جاری موتور اضافه می‌شوند؛ محاسبه تاریخی انباشت به این فهرست سیگنال زنده اضافه نمی‌کند.")
+    if result['blocker']:
+        st.info(result['blocker'])
+        return
+    if candidates.empty:
+        st.info("اکنون نمادی با همه تأییدهای لازم و سیگنال جاری معتبر وجود ندارد. شمارش مراحل بالا و تب‌های جزئیات، علت کمبود تأییدها را نشان می‌دهند.")
+        return
+    industries = sorted(candidates['sector_name'].dropna().astype(str).unique())
+    left, right = st.columns(2)
+    industry = left.selectbox("فیلتر صنعت", ['همه صنایع', *industries], key='management_industry')
+    groups = [key for key in GROUPS if key in set(candidates['management_group_code'])]
+    group = right.selectbox("فیلتر نوع تأیید", ['all', *groups],
+                            format_func=lambda key: 'همه تأییدها' if key == 'all' else GROUPS[key],
+                            key='management_group')
+    visible = candidates
+    if industry != 'همه صنایع':visible = visible[visible['sector_name'] == industry]
+    if group != 'all':visible = visible[visible['management_group_code'] == group]
+    if visible.empty:
+        st.info("برای ترکیب این فیلترها نمادی وجود ندارد.")
+        return
+    show_table(visible, COLUMNS, ranking=True)
+    st.caption("مرتب‌سازی با امتیاز ورود پول و سپس کیفیت ورود است؛ امتیازها احتمال سود نیستند. آخرین قیمت مشاهده‌شده است و قیمت اجرای سفارش را تعیین نمی‌کند.")
+    st.caption("شکست اولیه داخل روز با شکست تأییدشده جلسه کامل متفاوت است. انباشت و شکست شرط الزامی مسیر مستقل ورود پول نیستند؛ نبود این تأیید به معنی تأیید انباشت نیست.")
+    csv_frame = visible[[key for key in COLUMNS if key in visible]].copy()
+    csv_frame['entry.asof'] = csv_frame['entry.asof'].map(local_time)
+    # Symbols and industry labels come from external metadata; export as text in spreadsheets.
+    for column in csv_frame.select_dtypes(include=['object', 'string']).columns:
+        csv_frame[column] = csv_frame[column].map(lambda value:
+            "'" + value if isinstance(value, str) and value.lstrip().startswith(('=', '+', '-', '@')) else value)
+    st.download_button("دریافت همین فهرست CSV", data=csv_frame.rename(columns=COLUMNS).to_csv(index=False).encode('utf-8-sig'),
+                       file_name='management_buy_candidates.csv', mime='text/csv', key='download_management_candidates')
+    with st.expander("شواهد مؤثر در تأیید هر نماد"):
+        options = dict(zip(visible['inscode'].astype(str), visible['symbol']))
+        selected = st.selectbox("نماد برای مشاهده دلایل", list(options),
+                                format_func=lambda code: f"{options[code]} — {code}", key='management_symbol')
+        row = visible.loc[visible['inscode'].astype(str) == selected].iloc[0]
+        st.write("دلیل حضور: شروط اولیه موتور، تداوم ورود پول، حجم هم‌ساعت، بررسی الگوی انتقال و حدود مرجع ورود هم‌زمان تأیید شده‌اند؛ وضعیت جاری سیگنال نیز تأییدشده است.")
+        show_table(pd.DataFrame([row]), DETAIL_COLUMNS)
+        st.caption("کیفیت ورود به مبلغ مرجع سفارشِ همین ردیف وابسته است. سهم سفارش از ارزش روزانه و ۵ دقیقه به صورت کسر است؛ ۰٫۰۱ یعنی ۱٪. هر ۱۰۰ واحد پایه فاصله خریدوفروش برابر ۱٪ است.")
+        pattern = row.get('accumulation.state')
+        if row['management_group_code'] != 'flow':
+            show_table(pd.DataFrame([row]), {key: ACCUMULATION_COLUMNS[key] for key in (
+                'accumulation.state', 'accumulation.window', 'accumulation.breakout_level',
+                'accumulation.failure_level', 'accumulation.volume_ratio_at_break')})
+        else:
+            label = ACCUMULATION_STATES.get(pattern, 'تأیید جاری موجود نیست') if row['management_pattern_current'] else 'بررسی جاری معتبر موجود نیست'
+            st.write("وضعیت جداگانه انباشت و شکست:", label)
+            st.caption("این نماد بر پایه مسیر مستقل ورود پول نمایش داده شده است؛ تأیید شکست از حضور آن در فهرست نتیجه نمی‌شود.")
+
+
 def render_historical_accumulation(view_settings,status,stocks):
     from accumulation_history import historical_report,merge_reports
     from history_request import submit_request,read_request,MAX_HISTORY_SYMBOLS
@@ -375,8 +442,7 @@ def render() -> None:
     if source == "demo":
         st.warning("حالت نمایشی: داده‌ها مصنوعی‌اند؛ هیچ اتصال زنده‌ای به بازار انجام نشده است.")
 
-    with st.container(border=True):
-        st.subheader("وضعیت موتور")
+    with st.expander("وضعیت موتور و داده", expanded=False):
         st.write("منبع:", source)
         st.write("وضعیت:", status.get("state", "نامشخص"))
         success = status.get("last_success") or status.get("last_snapshot") or status.get("timestamp")
@@ -414,7 +480,7 @@ def render() -> None:
         sectors = latest_batch(database.read_table("sector_snapshots", limit=10000))
         stocks = latest_batch(database.read_table("stock_metric_logs", limit=10000))
         signals = pd.DataFrame(database.read_table("buy_signals", limit=1000))
-        signal_states=database.latest_signal_states(limit=1000)
+        signal_states=database.latest_signal_states(limit=100000)
         signal_events=database.signal_events(limit=1000)
     except Exception as exc:
         st.error(f"خواندن پایگاه داده ممکن نشد ({type(exc).__name__}). تنظیمات مسیر و اجرای موتور را بررسی کنید.")
@@ -425,10 +491,12 @@ def render() -> None:
 
     stocks=expand_context(stocks)
     signals=expand_context(signals)
-    sector_tab, stock_tab, signal_tab, essential_tab, daily_tab, same_time_tab, lifecycle_tab, evaluation_tab, entry_tab, accumulation_tab = st.tabs([
-        "ورود پول صنایع", "رتبه‌بندی نمادها", "تاریخچه سیگنال‌ها", "شاخص‌های ضروری", "تداوم چندروزه", "حجم هم‌ساعت",
+    management_tab, sector_tab, stock_tab, signal_tab, essential_tab, daily_tab, same_time_tab, lifecycle_tab, evaluation_tab, entry_tab, accumulation_tab = st.tabs([
+        "داشبورد مدیریتی", "ورود پول صنایع", "رتبه‌بندی نمادها", "تاریخچه سیگنال‌ها", "شاخص‌های ضروری", "تداوم چندروزه", "حجم هم‌ساعت",
         "وضعیت جاری سیگنال‌ها", "ارزیابی سیگنال‌ها", "کیفیت نقطه ورود", "انباشت و شکست"])
     st.caption("جدول‌ها آخرین snapshot ذخیره‌شده را نشان می‌دهند؛ ثبت تاریخی، تأیید تازگی یا اعتبار معاملاتی فعلی نیست.")
+    with management_tab:
+        render_management(stocks, signal_states, status, view_settings)
     with sector_tab:
         st.subheader("صنایع با بیشترین ورود پول")
         if not sectors.empty and "net_real_inflow" in sectors:
