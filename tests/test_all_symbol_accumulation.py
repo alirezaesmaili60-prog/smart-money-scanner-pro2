@@ -18,6 +18,7 @@ from app import write_status
 from history_request import submit_request,read_request,update_request
 from accumulation_history import historical_report,merge_reports
 from test_accumulation import AT,DAY
+from ui_helpers import finish_history
 
 
 def seed_logs(settings,count=650):
@@ -87,6 +88,7 @@ def test_dashboard_automatically_checks_all_and_refreshes_only_downloaded_symbol
     async def forbidden(*a,**k):raise AssertionError('UI attempted HTTP')
     monkeypatch.setattr('httpx.AsyncClient.send',forbidden)
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=30)
+    finish_history(app)
     assert not app.exception
     assert app.checkbox(key='accumulation_all_symbols').value is True
     assert len(calls)==1 and len(calls[0])==650
@@ -99,11 +101,13 @@ def test_dashboard_automatically_checks_all_and_refreshes_only_downloaded_symbol
     assert len(job['codes'])==650
     update_request(s.database_path,job['id'],dict(status='running',downloaded=['1'],failed=[]))
     app.run(timeout=30)
+    finish_history(app)
     assert not app.exception and calls[-1]==['1']
     assert app.session_state['accumulation_history_result']['report']['checked']==650
     saved=app.session_state['accumulation_history_result']
     saved['calculated_at']=0
     app.run(timeout=30)
+    finish_history(app)
     assert len(calls[-1])==650
     assert read_request(s.database_path)['id']==job['id']  # no duplicate job every5minutes
     app.checkbox(key='accumulation_all_symbols').uncheck().run(timeout=30)
@@ -132,5 +136,6 @@ def test_newly_received_symbols_are_not_hidden_by_initial_empty_catalog_cache(tm
     assert not app.exception
     seed_logs(s,count=3)
     app.run(timeout=20)
+    finish_history(app)
     assert not app.exception
     assert app.session_state['accumulation_history_result']['report']['checked']==3

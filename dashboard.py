@@ -162,9 +162,112 @@ def lifecycle_table(rows,*,events=False):
 
 @st.cache_data(ttl=300,show_spinner=False)
 def known_symbol_catalog(database_path):
-    database=Database(replace(Settings.from_env(),database_path=Path(database_path)))
-    try:return database.known_symbols()
-    finally:database.close()
+    return dashboard_database(database_path).known_symbols()
+
+
+@st.cache_resource(show_spinner=False)
+def dashboard_database(database_path):
+    # Initialize/migrate once, rather than taking the schema/WAL lock every 5s.
+    return Database(replace(Settings.from_env(), database_path=Path(database_path)))
+
+
+def database_revision(path):
+    revision=[]
+    for filename in (str(path),str(path)+'-wal'):
+        try:
+            stat=Path(filename).stat();revision.append((stat.st_ino,stat.st_size,stat.st_mtime_ns))
+        except OSError:revision.append(None)
+    return tuple(revision)
+
+
+@st.cache_data(ttl=30,max_entries=8,show_spinner=False)
+def dashboard_snapshot(database_path,revision,trading_day):
+    database=dashboard_database(database_path)
+    stocks=pd.DataFrame(database.latest_snapshot('stock_metric_logs'))
+    from config import TEHRAN
+    observed_day=(pd.to_datetime(stocks.iloc[0]['timestamp'],utc=True).tz_convert(TEHRAN).date().isoformat()
+                  if not stocks.empty else trading_day)
+    return dict(sectors=pd.DataFrame(database.latest_snapshot('sector_snapshots')),
+        stocks=expand_context(stocks),
+        signals=expand_context(pd.DataFrame(database.read_table('buy_signals',limit=1000))),
+        states=database.latest_signal_states(limit=1000),
+        management_states=database.management_signal_states(observed_day),
+        events=database.signal_events(limit=1000),
+        summary=database.observation_summary(datetime.fromisoformat(trading_day+'T12:00:00+03:30')))
+
+
+def render_refresh_summary(status, snapshot, view_settings):
+    from collections import Counter
+    now=datetime.now(timezone.utc)
+    summary=snapshot['summary']
+    left,middle,right=st.columns(3)
+    left.metric('آخرین داده ذخیره‌شده بازار',local_time(summary['latest_stock_timestamp']))
+    middle.metric('آخرین صدور سیگنال',local_time(summary['last_signal_timestamp']))
+    right.metric('سیگنال‌های ثبت‌شده امروز',summary['signals_today'])
+    st.caption('تاریخچه سیگنال فقط با صدور یک نامزد جدید ردیف تازه می‌گیرد؛ قیمت و زمان ردیف‌های قبلی بازنویسی نمی‌شوند. تغییر وضعیت آن‌ها در تب «وضعیت جاری سیگنال‌ها» است.')
+    parsed=pd.to_datetime(summary['latest_stock_timestamp'],utc=True,errors='coerce')
+    fresh=pd.notna(parsed) and -view_settings.max_source_skew_seconds <= (now-parsed.to_pydatetime()).total_seconds() <= view_settings.max_data_age_seconds
+    if status.get('source')=='live' and status.get('state')=='running' and fresh:
+        st.success('داده بازار تازه است. ثابت ماندن تاریخچه به‌تنهایی نشانه توقف برنامه نیست؛ ممکن است نامزد جدیدی همه شروط صدور را نگذرانده باشد.')
+    elif status.get('source')=='live' and status.get('state')=='running':
+        st.error('وضعیت ذخیره‌شده موتور running است، اما داده بازار تازه تأیید نشده؛ این عبارت به‌تنهایی زنده بودن موتور را ثابت نمی‌کند.')
+    st.caption('آخرین بازخوانی این صفحه: '+local_time(now)+' | RUNNING بالای مرورگر به اجرای صفحه مربوط است؛ دریافت بازار فرایند جداگانه‌ای دارد.')
+    stocks=snapshot['stocks']
+    eligible=int(stocks['eligible'].eq(1).sum()) if 'eligible' in stocks else 0
+    ready=int((stocks['inflow_5m'].notna() & stocks['inflow_10m'].notna()).sum()) if {'inflow_5m','inflow_10m'}<=set(stocks) else 0
+    rejected=Counter()
+    for row in stocks.to_dict('records'):
+        if row.get('eligible')==1:continue
+        rejected.update(set(str(row.get('reason') or '').replace(',',';').split(';'))-{''})
+    counts=dict(stocks=len(stocks),eligible=eligible,
+        verified_active_stocks=status.get('verified_active_stocks'),
+        window_ready_stocks=ready,rejection_counts=dict(rejected))
+    if status.get('warming_up'):
+        st.info('پنجره‌های زمانی بعضی نمادها هنوز کامل نیستند؛ این پیام به معنی توقف همه تحلیل‌ها نیست. بعد از شروع موتور، تشکیل سابقه ۵ و ۱۰ دقیقه‌ای به زمان نیاز دارد.')
+    st.caption(f"نمادهای آخرین دریافت: {len(stocks)} | عبور از شروط اولیه همین دریافت: {eligible} | مجاز تأییدشده: {status.get('verified_active_stocks','نامشخص')}. تأیید وضعیت مجاز با ظرفیت محدود و چرخشی انجام می‌شود؛ تعداد کم به‌تنهایی خطا نیست.")
+    with st.expander('گزارش کوتاه وضعیت برای بررسی مشکل'):
+        labels={'not_verified_tradable':'وضعیت مجاز معامله تأیید نشده','instrument_unverified':'نوع ابزار تأیید نشده',
+                'sector_or_exceptional_inflow':'شرط صنعت یا ورود مستقل برقرار نیست',
+                'buyer_power':'قدرت خریدار به حد لازم نرسیده','per_capita_buy':'سرانه خرید به حد لازم نرسیده',
+                'volume_ratio':'نسبت حجم به حد لازم نرسیده','entry_price_range':'قیمت خارج از بازه ورود',
+                'positive_5m_inflow_required':'ورود پول مثبت ۵ دقیقه‌ای موجود نیست',
+                'buy_queue_locked':'صف خرید قفل است','buy_queue_unknown':'اطلاعات صف کافی نیست'}
+        st.write('پنجره ۵ و ۱۰ دقیقه کامل:',ready,'از',len(stocks))
+        for reason,count in rejected.most_common(5):st.write(labels.get(reason,reason)+': '+str(count)+' نماد')
+        report=dict(database_path=str(view_settings.database_path),status_path=str(settings.status_path),
+                    state=status.get('state'),source=status.get('source'),last_poll=status.get('last_poll'),
+                    last_success=status.get('last_success'),last_snapshot=status.get('last_snapshot'),
+                    error=status.get('error'),summary=summary,counts=counts)
+        st.code(json.dumps(report,ensure_ascii=False,indent=2,default=str),language='json')
+
+
+def collect_history_task(key):
+    from background_history import cancel_study
+    from accumulation_history import merge_reports
+    task=st.session_state.get('accumulation_history_task')
+    if not task:return
+    if task['key']!=key:
+        cancel_study(task)
+        del st.session_state['accumulation_history_task']
+        return
+    if not task['future'].done():return
+    del st.session_state['accumulation_history_task']
+    try:
+        report=task['future'].result()
+        old=st.session_state.get('accumulation_history_result')
+        same=old is not None and old['key']==key
+        if task['kind']=='patch':
+            if not same:return
+            old.update(report=merge_reports(old['report'],report),progress=task['progress'])
+        else:
+            st.session_state['accumulation_history_result']=dict(key=key,report=report,
+                job_id=old.get('job_id') if same else None,
+                progress=old.get('progress') if same else None,
+                fetch_requested=old.get('fetch_requested',False) if same and not task.get('force') else False,
+                calculated_at=time.monotonic())
+        st.session_state.pop('accumulation_history_failure',None)
+    except Exception as exc:
+        st.session_state['accumulation_history_failure']=dict(key=key,at=time.monotonic(),kind=type(exc).__name__)
 
 
 def render_management(stocks, signal_states, status, view_settings):
@@ -235,7 +338,7 @@ def render_management(stocks, signal_states, status, view_settings):
 
 
 def render_historical_accumulation(view_settings,status,stocks):
-    from accumulation_history import historical_report,merge_reports
+    from background_history import start_study,cancel_study
     from history_request import submit_request,read_request,MAX_HISTORY_SYMBOLS
     from config import TEHRAN
     st.subheader("محاسبه مستقل از دریافت زنده")
@@ -265,23 +368,27 @@ def render_historical_accumulation(view_settings,status,stocks):
     params={name:getattr(local_settings,name) for name in vars(local_settings) if name.startswith('accumulation_')}
     key=(str(Path(local_settings.database_path).resolve()),str(local_settings.evaluation_history_path),tuple(codes),day.isoformat(),source,json.dumps(params,sort_keys=True))
     force=st.button("محاسبه انباشت از تاریخچه",key="calculate_accumulation_history")
+    collect_history_task(key)
     previous=st.session_state.get('accumulation_history_result')
     same_key=previous is not None and previous['key']==key
     auto_due=all_symbols and (not same_key or time.monotonic()-previous.get('calculated_at',0)>=300)
     if not codes or len(codes)>MAX_HISTORY_SYMBOLS:
         st.error("فهرست نمادها خالی یا بزرگ‌تر از ظرفیت بررسی است؛ حالت انتخاب دستی را بررسی کنید.")
         return
-    if force or auto_due:
-        try:
-            with st.spinner("در حال بررسی تاریخچه‌های محلی همه نمادهای انتخاب‌شده..."):
-                report=historical_report(local_settings,[options[c] for c in codes],as_of=day,source=source)
-            st.session_state['accumulation_history_result']=dict(key=key,report=report,
-                job_id=previous.get('job_id') if same_key else None,
-                progress=previous.get('progress') if same_key else None,
-                fetch_requested=previous.get('fetch_requested',False) if same_key else False,
-                calculated_at=time.monotonic())
-        except Exception as exc:
-            st.error(f"محاسبه ممکن نشد ({type(exc).__name__}). مسیرها و تاریخچه محلی را بررسی کنید.")
+    task=st.session_state.get('accumulation_history_task')
+    if force and task:
+        cancel_study(task);st.session_state.pop('accumulation_history_task',None);task=None
+    failure=st.session_state.get('accumulation_history_failure')
+    cooldown=failure and failure['key']==key and time.monotonic()-failure['at']<30
+    if (force or auto_due and not cooldown) and not task:
+        task=start_study(local_settings,[options[c] for c in codes],as_of=day,source=source)
+        task.update(key=key,kind='full',force=force)
+        st.session_state['accumulation_history_task']=task
+        collect_history_task(key)
+    if st.session_state.get('accumulation_history_task'):
+        st.info("محاسبه تاریخچه در پس‌زمینه انجام می‌شود؛ دریافت زنده و بازخوانی جدول‌ها منتظر آن نمی‌مانند. آخرین نتیجه آماده تا پایان محاسبه حفظ می‌شود.")
+    if cooldown:
+        st.error(f"محاسبه محلی ممکن نشد ({failure['kind']}). مسیر و سلامت تاریخچه را بررسی کنید؛ تلاش خودکار با فاصله انجام می‌شود.")
     saved=st.session_state.get('accumulation_history_result')
     if not saved or saved['key']!=key:return
     if fetch and can_request and saved['report']['missing_codes'] and (force or not saved.get('fetch_requested')):
@@ -293,15 +400,17 @@ def render_historical_accumulation(view_settings,status,stocks):
     job=read_request(local_settings.database_path)
     if saved.get('job_id') and job.get('id')==saved['job_id']:
         progress=(tuple(job.get('downloaded',[])),tuple(job.get('failed',[])))
-        if progress!=saved.get('progress') and (progress[0] or progress[1]):
+        if (progress!=saved.get('progress') and (progress[0] or progress[1])
+                and not st.session_state.get('accumulation_history_task') and not cooldown):
             try:
                 old=saved.get('progress') or ((),())
                 changed=(set(progress[0])-set(old[0])) | (set(progress[1])-set(old[1]))
                 changed=changed & set(codes)
                 if changed:
-                    updates=historical_report(local_settings,[options[c] for c in codes if c in changed],as_of=day,source=source)
-                    saved['report']=merge_reports(saved['report'],updates)
-                saved['progress']=progress
+                    task=start_study(local_settings,[options[c] for c in codes if c in changed],as_of=day,source=source)
+                    task.update(key=key,kind='patch',progress=progress)
+                    st.session_state['accumulation_history_task']=task
+                else:saved['progress']=progress
             except Exception as exc:st.warning(f"بازخوانی تاریخچه دریافت‌شده ممکن نشد ({type(exc).__name__}).")
         labels={'requested':'در انتظار موتور','running':'در حال دریافت','completed':'دریافت تمام شد','completed_with_errors':'دریافت با بعضی خطاها پایان یافت','failed':'درخواست نامعتبر'}
         st.info(f"تاریخچه: {labels.get(job.get('status'),job.get('status'))}؛ دریافت‌شده {len(progress[0])} / {len(job.get('codes',[]))}؛ ناموفق {len(progress[1])}")
@@ -474,29 +583,22 @@ def render() -> None:
         st.info("پایگاه داده هنوز ایجاد نشده است. ابتدا python app.py --demo را اجرا کنید.")
         return
 
-    database = None
     try:
-        database = Database(view_settings)
-        sectors = latest_batch(database.read_table("sector_snapshots", limit=10000))
-        stocks = latest_batch(database.read_table("stock_metric_logs", limit=10000))
-        signals = pd.DataFrame(database.read_table("buy_signals", limit=1000))
-        signal_states=database.latest_signal_states(limit=100000)
-        signal_events=database.signal_events(limit=1000)
+        from config import TEHRAN
+        today=datetime.now(timezone.utc).astimezone(TEHRAN).date().isoformat()
+        snapshot=dashboard_snapshot(str(view_settings.database_path),database_revision(view_settings.database_path),today)
+        sectors,stocks,signals=snapshot['sectors'],snapshot['stocks'],snapshot['signals']
+        signal_states,signal_events=snapshot['states'],snapshot['events']
     except Exception as exc:
         st.error(f"خواندن پایگاه داده ممکن نشد ({type(exc).__name__}). تنظیمات مسیر و اجرای موتور را بررسی کنید.")
         return
-    finally:
-        if database is not None:
-            database.close()
-
-    stocks=expand_context(stocks)
-    signals=expand_context(signals)
+    render_refresh_summary(status,snapshot,view_settings)
     management_tab, sector_tab, stock_tab, signal_tab, essential_tab, daily_tab, same_time_tab, lifecycle_tab, evaluation_tab, entry_tab, accumulation_tab = st.tabs([
         "داشبورد مدیریتی", "ورود پول صنایع", "رتبه‌بندی نمادها", "تاریخچه سیگنال‌ها", "شاخص‌های ضروری", "تداوم چندروزه", "حجم هم‌ساعت",
         "وضعیت جاری سیگنال‌ها", "ارزیابی سیگنال‌ها", "کیفیت نقطه ورود", "انباشت و شکست"])
     st.caption("جدول‌ها آخرین snapshot ذخیره‌شده را نشان می‌دهند؛ ثبت تاریخی، تأیید تازگی یا اعتبار معاملاتی فعلی نیست.")
     with management_tab:
-        render_management(stocks, signal_states, status, view_settings)
+        render_management(stocks, snapshot['management_states'], status, view_settings)
     with sector_tab:
         st.subheader("صنایع با بیشترین ورود پول")
         if not sectors.empty and "net_real_inflow" in sectors:

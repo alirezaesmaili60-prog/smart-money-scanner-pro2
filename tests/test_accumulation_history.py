@@ -11,6 +11,7 @@ from streamlit.testing.v1 import AppTest
 
 from test_accumulation import DAY,AT,payloads
 from accumulation_history import historical_report
+from ui_helpers import finish_history
 from history import HistoryStore,parse_prices,parse_clients
 from config import Settings
 from app import write_status
@@ -161,6 +162,7 @@ def test_dashboard_button_computes_old_unassessed_rows_without_fetch(tmp_path,mo
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
     assert not app.exception
     app.button(key='calculate_accumulation_history').click().run(timeout=20)
+    finish_history(app)
     assert not app.exception
     frames=[f.value for f in app.dataframe if 'پایانی آخرین جلسه سابقه (ریال)' in f.value.columns]
     assert len(frames)==1
@@ -188,6 +190,7 @@ def test_dashboard_fetch_option_only_enqueues_local_request_not_http(tmp_path,mo
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
     app.checkbox(key='accumulation_fetch_missing').check().run(timeout=20)
     app.button(key='calculate_accumulation_history').click().run(timeout=20)
+    finish_history(app)
     assert not app.exception
     job=read_request(s.database_path)
     assert job['status']=='requested' and job['codes']==['1']

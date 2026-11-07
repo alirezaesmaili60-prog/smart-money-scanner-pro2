@@ -1,7 +1,7 @@
 """Local SQLite persistence and restart-safe, per-trading-day signal gating."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import math
@@ -486,6 +486,50 @@ class Database:
         with self.engine.connect() as connection:
             rows = connection.execute(select(table).order_by(table.c.timestamp.desc(), table.c.id.desc()).limit(limit))
             return [dict(row) for row in rows.mappings()]
+
+    def latest_snapshot(self, name: str) -> list[dict[str, Any]]:
+        """Read exactly the newest complete stored batch without a history limit.
+
+        Filtering in SQL avoids decoding historical JSON every dashboard refresh;
+        a large latest batch is never silently truncated to a display limit.
+        """
+        tables = {model.__tablename__: model.__table__ for model in (StockMetricLog, SectorSnapshot)}
+        if name not in tables:
+            raise ValueError("Unsupported snapshot table")
+        table = tables[name]
+        newest = select(func.max(table.c.timestamp)).scalar_subquery()
+        query = select(table).where(table.c.timestamp == newest).order_by(table.c.id)
+        with self.engine.connect() as connection:
+            return [dict(row) for row in connection.execute(query).mappings()]
+
+    def management_signal_states(self, trading_day: str) -> list[dict[str, Any]]:
+        """Latest wave guards for one day, without heavy historical evidence.
+
+        Select the newest issued signal before joining state: a missing/terminal
+        new wave must never fall back to an older reassuring confirmed state.
+        """
+        if not isinstance(trading_day, str) or date.fromisoformat(trading_day).isoformat() != trading_day:
+            raise ValueError("Trading day must use YYYY-MM-DD")
+        newest = select(BuySignal.inscode, func.max(BuySignal.id).label("signal_id")).where(
+            BuySignal.trading_day == trading_day).group_by(BuySignal.inscode).subquery()
+        names = ("inscode", "signal_id", "timestamp", "last_observed_at", "trading_day",
+                 "source", "state", "level_one_confirmation")
+        query = select(*(getattr(SignalState, name) for name in names)).join(
+            newest, SignalState.signal_id == newest.c.signal_id).where(
+                SignalState.trading_day == trading_day).order_by(SignalState.inscode)
+        with self.engine.connect() as connection:
+            return [dict(row) for row in connection.execute(query).mappings()]
+
+    def observation_summary(self, now: datetime) -> dict[str, Any]:
+        """Aggregate data receipt and immutable signal issuance separately."""
+        today = utc(now).astimezone(TEHRAN).date().isoformat()
+        query = select(
+            select(func.max(StockMetricLog.timestamp)).scalar_subquery().label("latest_stock_timestamp"),
+            select(func.max(BuySignal.timestamp)).scalar_subquery().label("last_signal_timestamp"),
+            select(func.count()).select_from(BuySignal).where(
+                BuySignal.trading_day == today).scalar_subquery().label("signals_today"))
+        with self.engine.connect() as connection:
+            return dict(connection.execute(query).mappings().one())
 
     def known_symbols(self):
         """Latest metadata for every retained instrument, not just the newest batch."""

@@ -4,6 +4,7 @@ Never upgrades a stored signal or claims a fresh tradable quote. Optional networ
 acquisition is a separate explicit request handled by the local engine.
 """
 from contextlib import closing
+from concurrent.futures import CancelledError
 from datetime import date,datetime,timezone
 from pathlib import Path
 import json
@@ -49,7 +50,7 @@ def _db_history(path,code,source):
     return _payloads(*values)
 
 
-def historical_report(settings,symbols,*,as_of=None,source='live'):
+def historical_report(settings,symbols,*,as_of=None,source='live',cancelled=None):
     day=as_of or datetime.now(timezone.utc).astimezone(TEHRAN).date()
     if not isinstance(day,date) or isinstance(day,datetime):raise ValueError('Historical cutoff must be a date')
     if day>datetime.now(timezone.utc).astimezone(TEHRAN).date():raise ValueError('Future historical cutoff is not allowed')
@@ -61,6 +62,7 @@ def historical_report(settings,symbols,*,as_of=None,source='live'):
     cache=database.parent/'data'/'volume_history'
     rows=[];missing=[];seen=set();now=datetime.now(timezone.utc).isoformat()
     for item in items:
+        if cancelled is not None and cancelled():raise CancelledError()
         code=str(item['inscode'])
         if code in seen:continue
         seen.add(code)

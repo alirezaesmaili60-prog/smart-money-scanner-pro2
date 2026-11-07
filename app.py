@@ -156,7 +156,10 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                         state.update(state="running", last_success=datetime.now(UTC).isoformat(),
                                      last_snapshot=snapshot.timestamp.isoformat(),
                                      warming_up=result.warming_up, error=None,
-                                     signals=state["signals"] + len(created))
+                                     signals=state["signals"] + len(created),
+                                     window_ready_stocks=sum(s.inflow_5m is not None and s.inflow_10m is not None for s in result.stocks),
+                                     initial_candidates=sum(s.eligible for s in result.stocks),
+                                     level_one_confirmed_stocks=sum(s.level_one_confirmation=='confirmed' for s in result.stocks))
                         log.info("%s: %d stocks, %d sectors, %d new candidates",
                                  state["source"], len(result.stocks), len(result.sectors), len(created))
                     day = now.date()
