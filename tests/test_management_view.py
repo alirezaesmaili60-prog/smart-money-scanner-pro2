@@ -181,17 +181,19 @@ def test_management_tab_filters_and_exports_only_current_candidates(tmp_path, mo
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
     assert not app.exception
     assert app.tabs[0].label == 'داشبورد مدیریتی' and len(app.tabs) == 11
-    table = app.tabs[0].dataframe[0].value
+    def strict_table():
+        return [item.value for item in app.tabs[0].dataframe if 'خالص ورود حقیقی (تومان)' in item.value.columns][0]
+    table = strict_table()
     assert len(table) == 2 and 'خالص ورود حقیقی (تومان)' in table
     assert set(table) == {'رتبه', *COLUMNS.values()}
     assert any(item.proto.label == 'دریافت همین فهرست CSV' for item in app.get('download_button'))
     app.selectbox(key='management_group').set_value('breakout_observed').run(timeout=20)
-    assert not app.exception and list(app.tabs[0].dataframe[0].value['نماد']) == ['نماد2']
-    assert 'سطح شکست (ریال)' in app.tabs[0].dataframe[2].value
+    assert not app.exception and list(strict_table()['نماد']) == ['نماد2']
+    assert any('سطح شکست (ریال)' in item.value.columns for item in app.tabs[0].dataframe)
     app.selectbox(key='management_group').set_value('all').run(timeout=20)
     app.selectbox(key='management_industry').set_value('فلزات').run(timeout=20)
-    assert not app.exception and len(app.tabs[0].dataframe[0].value) == 1
-    assert app.tabs[0].dataframe[0].value.iloc[0]['نماد'] == 'نماد1'
+    assert not app.exception and len(strict_table()) == 1
+    assert strict_table().iloc[0]['نماد'] == 'نماد1'
     app.selectbox(key='management_industry').set_value('همه صنایع').run(timeout=20)
     db = Database(settings)
     try:
@@ -201,7 +203,7 @@ def test_management_tab_filters_and_exports_only_current_candidates(tmp_path, mo
         assert db.read_table('buy_signals') == frozen
     finally:db.close()
     app.run(timeout=20)
-    assert not app.exception and list(app.tabs[0].dataframe[0].value['نماد']) == ['نماد2']
+    assert not app.exception and list(strict_table()['نماد']) == ['نماد2']
     # No stale download remains when the market closes or engine becomes inactive.
     write_status(settings.status_path, dict(status(), state='outside_hours', database_path=str(settings.database_path)))
     app.run(timeout=20)

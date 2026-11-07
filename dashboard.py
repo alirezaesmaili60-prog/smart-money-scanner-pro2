@@ -270,7 +270,7 @@ def collect_history_task(key):
         st.session_state['accumulation_history_failure']=dict(key=key,at=time.monotonic(),kind=type(exc).__name__)
 
 
-def render_management(stocks, signal_states, status, view_settings):
+def render_management_strict(stocks, signal_states, status, view_settings):
     from management_view import management_candidates, COLUMNS, DETAIL_COLUMNS, GROUPS
     result = management_candidates(stocks, signal_states, status, view_settings)
     candidates = result['rows']
@@ -335,6 +335,60 @@ def render_management(stocks, signal_states, status, view_settings):
             label = ACCUMULATION_STATES.get(pattern, 'تأیید جاری موجود نیست') if row['management_pattern_current'] else 'بررسی جاری معتبر موجود نیست'
             st.write("وضعیت جداگانه انباشت و شکست:", label)
             st.caption("این نماد بر پایه مسیر مستقل ورود پول نمایش داده شده است؛ تأیید شکست از حضور آن در فهرست نتیجه نمی‌شود.")
+
+
+def render_condition_overview(stocks, signal_states, status, view_settings):
+    from condition_view import condition_overview, CHECKS, COLUMNS
+    result=condition_overview(stocks,signal_states,status,view_settings)
+    st.subheader('وضعیت تأییدها در یک نگاه')
+    st.caption('این بخش جدید، سهم دارای حداقل یک شاهد را نشان می‌دهد؛ لازم نیست همه شروط خرید را داشته باشد. ستون «همه شروط خرید فعلی» همان فهرست سخت‌گیرانه بالاست. تداوم چندروزه و حجم هم‌ساعت نیز مستقل نمایش داده می‌شوند.')
+    if result['blocker']:
+        st.info('نمای مقایسه شرایط فعلی: '+result['blocker'])
+        return
+    columns=st.columns(5)
+    for column,key in zip(columns,('all','level_one','entry','accumulation','lifecycle')):
+        column.metric(CHECKS[key],result['counts'][key])
+    st.caption('شمارنده‌ها مستقل و هم‌پوشان‌اند؛ جمع آن‌ها تعداد سهم یا امتیاز خرید نیست. انباشت احتمالی و شکست اولیه با تأیید روزانه تفاوت دارند.')
+    rows=result['rows']
+    if rows.empty:
+        st.info('در آخرین دریافت معتبر، هنوز هیچ‌یک از این تأییدها یا شواهد انباشت برای نمادها ثبت نشده است.')
+        return
+    left,right=st.columns(2)
+    chosen=left.selectbox('نمایش سهام دارای کدام شرط؟',['any',*CHECKS],
+                         format_func=lambda key:'حداقل یکی از شرایط' if key=='any' else CHECKS[key],
+                         key='condition_filter')
+    industries=sorted(rows['sector_name'].dropna().astype(str).unique())
+    industry=right.selectbox('صنعت در نمای مقایسه',['همه صنایع',*industries],key='condition_industry')
+    if chosen!='any':rows=rows[rows['has.'+chosen]]
+    if industry!='همه صنایع':rows=rows[rows['sector_name']==industry]
+    if rows.empty:
+        st.info('برای این شرط و صنعت نمادی وجود ندارد؛ شرط دیگری را انتخاب کنید.')
+        return
+    st.caption('زمان آخرین دریافت این جدول: '+local_time(rows.iloc[0]['timestamp'])+' | هر نماد فقط یک بار نمایش داده می‌شود.')
+    visible=rows[[name for name in COLUMNS if name in rows]].rename(columns=COLUMNS)
+    def color(value):
+        if str(value).startswith('✓'):return 'background-color:#dcfce7;color:#14532d'
+        if str(value).startswith('◐'):return 'background-color:#fef3c7;color:#78350f'
+        if value in {'تأیید نشد','نامعتبر','شکست ناموفق','باطل‌شده','منقضی‌شده','فشار عرضه'}:
+            return 'background-color:#fee2e2;color:#7f1d1d'
+        return 'background-color:#f1f5f9;color:#475569'
+    labels=[COLUMNS['check.'+key] for key in CHECKS]
+    styled=visible.style.apply(lambda column:column.map(color),subset=labels)
+    st.dataframe(styled,hide_index=True,use_container_width=True)
+    st.caption('✓ سبز: همان شرط تأیید شده | ◐ زرد: شاهد احتمالی یا اولیه | خاکستری: تأیید کامل یا داده کافی موجود نیست | قرمز: رد یا ضعف مشاهده‌شده. داشتن یک ستون مثبت، تأیید همه شروط خرید نیست.')
+    export=visible.copy()
+    export['زمان دریافت (تهران)']=rows['timestamp'].map(local_time)
+    for column in export.select_dtypes(include=['object','string']).columns:
+        export[column]=export[column].map(lambda value:
+            "'"+value if isinstance(value,str) and value.lstrip().startswith(('=','+','-','@')) else value)
+    st.download_button('دریافت جدول مقایسه شرایط CSV',data=export.to_csv(index=False).encode('utf-8-sig'),
+                       file_name='condition_overview.csv',mime='text/csv',key='download_condition_overview')
+
+
+def render_management(stocks, signal_states, status, view_settings):
+    render_condition_overview(stocks,signal_states,status,view_settings)
+    st.divider()
+    render_management_strict(stocks,signal_states,status,view_settings)
 
 
 def render_historical_accumulation(view_settings,status,stocks):
