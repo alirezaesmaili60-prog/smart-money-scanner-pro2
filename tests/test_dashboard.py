@@ -9,6 +9,10 @@ from app import run_engine
 from config import Settings
 
 
+def tab_frame(app,label):
+    return next(tab for tab in app.tabs if tab.label==label).dataframe[0].value
+
+
 def test_dashboard_renders_actual_demo_batch(tmp_path, monkeypatch):
     for name in list(os.environ):
         if name.startswith("TSE_"):
@@ -27,19 +31,19 @@ def test_dashboard_renders_actual_demo_batch(tmp_path, monkeypatch):
     assert len(app.dataframe) >= 6
     assert app.tabs[0].label=='داشبورد مدیریتی'
     assert [tab.label for tab in app.tabs][7:]==['وضعیت جاری سیگنال‌ها','ارزیابی سیگنال‌ها','کیفیت نقطه ورود','انباشت و شکست']
-    assert len(app.dataframe[0].value) == 4  # sector latest batch
-    assert len(app.dataframe[1].value) == 4  # stock latest batch
-    assert len(app.dataframe[2].value) == state["signals"]
-    assert "نماد" in app.dataframe[1].value.columns
-    assert "خالص حقوقی (تومان)" in app.dataframe[3].value.columns
-    assert app.dataframe[3].value["خالص حقوقی (تومان)"].notna().any()
-    assert "تأیید سطح ۱" in app.dataframe[2].value.columns
-    assert "وضعیت حجم هم‌ساعت" in app.dataframe[5].value.columns
+    assert len(tab_frame(app,'ورود پول صنایع')) == 4
+    assert len(tab_frame(app,'رتبه‌بندی نمادها')) == 4
+    assert len(tab_frame(app,'تاریخچه سیگنال‌ها')) == state["signals"]
+    assert "نماد" in tab_frame(app,'رتبه‌بندی نمادها').columns
+    assert "خالص حقوقی (تومان)" in tab_frame(app,'شاخص‌های ضروری').columns
+    assert tab_frame(app,'شاخص‌های ضروری')["خالص حقوقی (تومان)"].notna().any()
+    assert "تأیید سطح ۱" in tab_frame(app,'تاریخچه سیگنال‌ها').columns
+    assert "وضعیت حجم هم‌ساعت" in tab_frame(app,'حجم هم‌ساعت').columns
     pattern=[frame.value for frame in app.dataframe if 'وضعیت انباشت و شکست' in frame.value.columns and 'خالص حقیقی تومان (۴۰ جلسه)' in frame.value.columns][0]
     assert pattern['کف محدوده (ریال)'].isna().all()
     assert pattern['وضعیت انباشت و شکست'].eq('داده ناکافی').all()
-    assert "امتیاز کیفیت ورود (۰–۱۰۰)" in app.dataframe[1].value.columns
-    assert "امتیاز کیفیت ورود (۰–۱۰۰)" in app.dataframe[2].value.columns
+    assert "امتیاز کیفیت ورود (۰–۱۰۰)" in tab_frame(app,'رتبه‌بندی نمادها').columns
+    assert "امتیاز کیفیت ورود (۰–۱۰۰)" in tab_frame(app,'تاریخچه سیگنال‌ها').columns
     entry_frames=[frame.value for frame in app.dataframe if "VWAP جلسه (ریال)" in frame.value.columns]
     assert len(entry_frames)==1
     entry=entry_frames[0]
@@ -129,4 +133,4 @@ def test_legacy_entry_evidence_stays_unknown_in_dashboard(tmp_path,monkeypatch):
     assert entry['وضعیت بررسی ورود'].eq('بررسی نشده').all()
     assert entry['امتیاز کیفیت ورود (۰–۱۰۰)'].isna().all()
     assert entry['VWAP جلسه (ریال)'].isna().all()
-    assert app.dataframe[2].value['امتیاز کیفیت ورود (۰–۱۰۰)'].isna().all()
+    assert tab_frame(app,'تاریخچه سیگنال‌ها')['امتیاز کیفیت ورود (۰–۱۰۰)'].isna().all()

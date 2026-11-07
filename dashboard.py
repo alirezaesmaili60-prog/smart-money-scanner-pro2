@@ -339,19 +339,42 @@ def render_management_strict(stocks, signal_states, status, view_settings):
 
 def render_condition_overview(stocks, signal_states, status, view_settings):
     from condition_view import condition_overview, CHECKS, COLUMNS
-    result=condition_overview(stocks,signal_states,status,view_settings)
     st.subheader('وضعیت تأییدها در یک نگاه')
-    st.caption('این بخش جدید، سهم دارای حداقل یک شاهد را نشان می‌دهد؛ لازم نیست همه شروط خرید را داشته باشد. ستون «همه شروط خرید فعلی» همان فهرست سخت‌گیرانه بالاست. تداوم چندروزه و حجم هم‌ساعت نیز مستقل نمایش داده می‌شوند.')
+    st.caption('شرایط هر سهم در ستون جداست؛ لازم نیست همه شروط خرید را داشته باشد. فهرست سخت‌گیرانه خرید فعلی پایین همین جدول جدا باقی مانده است.')
+    selected_mode=st.selectbox('زمان نمایش جدول',['auto','current','stored'],
+        format_func=lambda key:{'auto':'خودکار؛ زنده یا آخرین نتایج ذخیره‌شده',
+                               'current':'فقط شرایط فعلی بازار',
+                               'stored':'آخرین نتایج ذخیره‌شده'}[key],key='condition_mode')
+    result=condition_overview(stocks,signal_states,status,view_settings)
+    mode='stored' if selected_mode=='stored' or selected_mode=='auto' and result['blocker'] else 'current'
+    scope=(mode,str(view_settings.database_path))
+    if st.session_state.get('condition_scope')!=scope:
+        st.session_state.update(condition_scope=scope,condition_filter='any',
+            condition_industry='همه صنایع',condition_include_unmatched=mode=='stored')
+    include_unmatched=st.checkbox('نمایش نمادهای بدون تأیید هم، برای بررسی علت',
+        key='condition_include_unmatched')
+    if mode=='stored' or include_unmatched:
+        result=condition_overview(stocks,signal_states,status,view_settings,
+                                  mode=mode,include_unmatched=include_unmatched)
+    if not result['blocker'] and result['rows'].empty and not stocks.empty and not include_unmatched:
+        result=condition_overview(stocks,signal_states,status,view_settings,mode=mode,include_unmatched=True)
+        st.info('هنوز هیچ‌یک از تأییدها ثبت نشده؛ برای روشن بودن علت، همه نمادهای آخرین دریافت با وضعیت واقعی داده‌ها نمایش داده می‌شوند. این ردیف‌ها تأیید خرید ندارند.')
     if result['blocker']:
         st.info('نمای مقایسه شرایط فعلی: '+result['blocker'])
         return
-    columns=st.columns(5)
-    for column,key in zip(columns,('all','level_one','entry','accumulation','lifecycle')):
-        column.metric(CHECKS[key],result['counts'][key])
+    if mode=='stored':
+        st.warning('نمای ذخیره‌شده، مربوط به '+local_time(result['observed_at'])+
+                   ' است؛ تأییدهای جدول فقط برای همان مشاهده‌اند و سیگنال خرید فعلی نیستند. نمادهای فاقد تأیید نیز قابل نمایش‌اند.')
+        if result['source']=='demo':st.info('این نتایج ذخیره‌شده نمایشی و مصنوعی‌اند.')
+        elif result['source']!='live':st.info('منبع داده ذخیره‌شده مشخص نیست؛ تأیید معتبر به آن نسبت داده نمی‌شود.')
+    keys=('level_one','entry','accumulation') if mode=='stored' else ('all','level_one','entry','accumulation','lifecycle')
+    columns=st.columns(len(keys))
+    for column,key in zip(columns,keys):
+        column.metric(CHECKS[key]+(' (ثبت‌شده)' if mode=='stored' else ''),result['counts'][key])
     st.caption('شمارنده‌ها مستقل و هم‌پوشان‌اند؛ جمع آن‌ها تعداد سهم یا امتیاز خرید نیست. انباشت احتمالی و شکست اولیه با تأیید روزانه تفاوت دارند.')
     rows=result['rows']
     if rows.empty:
-        st.info('در آخرین دریافت معتبر، هنوز هیچ‌یک از این تأییدها یا شواهد انباشت برای نمادها ثبت نشده است.')
+        st.info('هنوز نمادی در آخرین دریافت ذخیره نشده است.')
         return
     left,right=st.columns(2)
     chosen=left.selectbox('نمایش سهام دارای کدام شرط؟',['any',*CHECKS],
@@ -368,21 +391,24 @@ def render_condition_overview(stocks, signal_states, status, view_settings):
     visible=rows[[name for name in COLUMNS if name in rows]].rename(columns=COLUMNS)
     def color(value):
         if str(value).startswith('✓'):return 'background-color:#dcfce7;color:#14532d'
-        if str(value).startswith('◐'):return 'background-color:#fef3c7;color:#78350f'
+        if str(value).startswith(('◐','◷')):return 'background-color:#fef3c7;color:#78350f'
         if value in {'تأیید نشد','نامعتبر','شکست ناموفق','باطل‌شده','منقضی‌شده','فشار عرضه'}:
             return 'background-color:#fee2e2;color:#7f1d1d'
         return 'background-color:#f1f5f9;color:#475569'
     labels=[COLUMNS['check.'+key] for key in CHECKS]
     styled=visible.style.apply(lambda column:column.map(color),subset=labels)
     st.dataframe(styled,hide_index=True,use_container_width=True)
-    st.caption('✓ سبز: همان شرط تأیید شده | ◐ زرد: شاهد احتمالی یا اولیه | خاکستری: تأیید کامل یا داده کافی موجود نیست | قرمز: رد یا ضعف مشاهده‌شده. داشتن یک ستون مثبت، تأیید همه شروط خرید نیست.')
+    st.caption('✓ سبز: شرط جاری تأیید شده | ◐ زرد: شاهد احتمالی یا اولیه | ◷ زرد: نتیجه ثبت‌شده قبلی | خاکستری: تأیید کامل یا داده کافی موجود نیست | قرمز: رد یا ضعف مشاهده‌شده. داشتن یک ستون مثبت، تأیید همه شروط خرید نیست.')
     export=visible.copy()
     export['زمان دریافت (تهران)']=rows['timestamp'].map(local_time)
+    export['نوع نما']='ذخیره‌شده؛ نه خرید فعلی' if mode=='stored' else 'شرایط فعلی'
+    export['منبع']=result['source']
     for column in export.select_dtypes(include=['object','string']).columns:
         export[column]=export[column].map(lambda value:
             "'"+value if isinstance(value,str) and value.lstrip().startswith(('=','+','-','@')) else value)
     st.download_button('دریافت جدول مقایسه شرایط CSV',data=export.to_csv(index=False).encode('utf-8-sig'),
-                       file_name='condition_overview.csv',mime='text/csv',key='download_condition_overview')
+                       file_name='condition_overview_stored.csv' if mode=='stored' else 'condition_overview.csv',
+                       mime='text/csv',key='download_condition_overview')
 
 
 def render_management(stocks, signal_states, status, view_settings):

@@ -207,5 +207,8 @@ def test_management_tab_filters_and_exports_only_current_candidates(tmp_path, mo
     # No stale download remains when the market closes or engine becomes inactive.
     write_status(settings.status_path, dict(status(), state='outside_hours', database_path=str(settings.database_path)))
     app.run(timeout=20)
-    assert not app.exception and len(app.tabs[0].dataframe) == 0
+    assert not app.exception
+    assert not any('خالص ورود حقیقی (تومان)' in frame.value.columns for frame in app.tabs[0].dataframe)
+    stored=[frame.value for frame in app.tabs[0].dataframe if 'همه شروط خرید فعلی' in frame.value.columns][0]
+    assert set(stored['همه شروط خرید فعلی'])=={'فقط در نمای زنده'}
     assert not any(item.proto.label == 'دریافت همین فهرست CSV' for item in app.get('download_button'))
