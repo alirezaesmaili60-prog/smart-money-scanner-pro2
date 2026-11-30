@@ -22,6 +22,7 @@ def test_after_hours_917_unconfirmed_rows_remain_visible_without_current_buys(tm
     async def forbidden(*a,**k):raise AssertionError('UI attempted HTTP')
     monkeypatch.setattr('httpx.AsyncClient.send',forbidden)
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
+    app.checkbox(key='show_advanced').check().run(timeout=30)
     try:
         assert not app.exception
         def matrix():

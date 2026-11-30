@@ -160,7 +160,9 @@ def test_dashboard_button_computes_old_unassessed_rows_without_fetch(tmp_path,mo
     async def forbidden(*a,**k):raise AssertionError('UI attempted HTTP')
     monkeypatch.setattr('httpx.AsyncClient.send',forbidden)
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
+    app.checkbox(key='show_advanced').check().run(timeout=30)
     assert not app.exception
+    app.date_input(key='accumulation_history_cutoff').set_value(DAY).run(timeout=20)
     app.button(key='calculate_accumulation_history').click().run(timeout=20)
     finish_history(app)
     assert not app.exception
@@ -188,6 +190,7 @@ def test_dashboard_fetch_option_only_enqueues_local_request_not_http(tmp_path,mo
     async def forbidden(*a,**k):raise AssertionError('Dashboard attempted HTTP')
     monkeypatch.setattr('httpx.AsyncClient.send',forbidden)
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
+    app.checkbox(key='show_advanced').check().run(timeout=30)
     app.checkbox(key='accumulation_fetch_missing').check().run(timeout=20)
     app.button(key='calculate_accumulation_history').click().run(timeout=20)
     finish_history(app)

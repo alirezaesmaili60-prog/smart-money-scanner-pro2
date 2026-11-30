@@ -20,3 +20,8 @@ def start_study(settings, symbols, *, as_of, source):
 def cancel_study(task):
     task['stop'].set()
     task['future'].cancel()
+
+
+def start_comparison(path,settings,**costs):
+    from strategy_comparison import compare_recording
+    return _POOL.submit(compare_recording,path,settings,**costs)

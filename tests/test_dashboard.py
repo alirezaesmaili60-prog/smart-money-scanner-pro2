@@ -27,6 +27,7 @@ def test_dashboard_renders_actual_demo_batch(tmp_path, monkeypatch):
     monkeypatch.setenv("TSE_DATABASE_PATH", str(tmp_path / "unused.db"))
     dashboard_path = Path(__file__).resolve().parents[1] / "dashboard.py"
     app = AppTest.from_file(str(dashboard_path)).run(timeout=20)
+    app.checkbox(key='show_advanced').check().run(timeout=30)
     assert len(app.exception) == 0
     assert len(app.dataframe) >= 6
     assert app.tabs[0].label=='داشبورد مدیریتی'
@@ -63,6 +64,7 @@ def test_dashboard_builds_report_on_demand_and_invalidates_changed_costs(tmp_pat
     monkeypatch.setenv('TSE_STATUS_PATH',str(settings.status_path))
     dashboard_path=Path(__file__).resolve().parents[1]/'dashboard.py'
     app=AppTest.from_file(str(dashboard_path)).run(timeout=20)
+    app.checkbox(key='show_advanced').check().run(timeout=30)
     assert not app.exception
     assert 'comparative_report' not in app.session_state
     app.button(key='build_comparative_report').click().run(timeout=20)
@@ -86,6 +88,7 @@ def test_empty_database_has_eleven_tabs_and_reports_unknown_without_zero_success
     write_status(settings.status_path,dict(state='outside_hours',source='live',database_path=str(settings.database_path)))
     monkeypatch.setenv('TSE_STATUS_PATH',str(settings.status_path))
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
+    app.checkbox(key='show_advanced').check().run(timeout=30)
     assert not app.exception
     assert len(app.tabs)==11
     assert any('این وضعیت‌ها آخرین بررسی ذخیره‌شده‌اند' in item.value for item in app.warning)
@@ -128,6 +131,7 @@ def test_legacy_entry_evidence_stays_unknown_in_dashboard(tmp_path,monkeypatch):
     finally:database.close()
     monkeypatch.setenv('TSE_STATUS_PATH',str(settings.status_path))
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
+    app.checkbox(key='show_advanced').check().run(timeout=30)
     assert not app.exception
     entry=[frame.value for frame in app.dataframe if 'VWAP جلسه (ریال)' in frame.value.columns][0]
     assert entry['وضعیت بررسی ورود'].eq('بررسی نشده').all()

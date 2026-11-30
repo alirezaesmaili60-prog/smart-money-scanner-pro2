@@ -26,3 +26,5 @@ batch_demo_report*.json
 live_diagnostic*.json
 
 *.schema.lock
+strategy_comparison*.json
+opportunity_funnel*.json

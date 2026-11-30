@@ -100,6 +100,9 @@ def _event_message(event: dict) -> str:
 
 
 def _message(signal: dict) -> str:
+    if signal.get('_kind')=='opportunity_event':
+        from opportunity_view import alert_message
+        return alert_message(signal)
     if signal.get("_kind") == "signal_event" or ("event_type" in signal and "state" in signal):
         return _event_message(signal)
     return ("TSE rule-based candidate / نامزد ورود پول حقیقی\n"

@@ -51,6 +51,7 @@ class Settings:
     entry_vwap_max_premium_percent: float = 1.5
     entry_daily_participation_max: float = 0.01
     entry_window_participation_max: float = 0.10
+    opportunity_engine_enabled: bool = True
     accumulation_range_max_percent: float = 20.
     accumulation_drift_max_percent: float = 12.
     accumulation_positive_fraction: float = .60

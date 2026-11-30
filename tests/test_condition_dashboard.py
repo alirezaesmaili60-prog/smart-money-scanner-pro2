@@ -41,6 +41,7 @@ def test_union_table_adds_entry_only_stock_and_keeps_old_list_and_filters(tmp_pa
     async def forbidden(*a,**k):raise AssertionError('UI attempted HTTP')
     monkeypatch.setattr('httpx.AsyncClient.send',forbidden)
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
+    app.checkbox(key='show_advanced').check().run(timeout=30)
     try:
         assert not app.exception
         def strict_table():

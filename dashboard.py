@@ -180,6 +180,12 @@ def database_revision(path):
     return tuple(revision)
 
 
+@st.cache_data(ttl=5,max_entries=8,show_spinner=False)
+def opportunity_snapshot(database_path,revision,source):
+    from opportunity_store import read_opportunities
+    return read_opportunities(database_path,source)
+
+
 @st.cache_data(ttl=30,max_entries=8,show_spinner=False)
 def dashboard_snapshot(database_path,revision,trading_day):
     database=dashboard_database(database_path)
@@ -593,26 +599,28 @@ st.title("پایش محلی ورود پول حقیقی")
 st.caption("مبالغ: تومان | زمان نمایش: تهران | امتیاز قاعده‌محور، بدون تضمین بازده")
 
 settings = Settings.from_env()
-guide_path=Path(__file__).resolve().parent/"OUTPUT_GUIDE_FA.md"
-if guide_path.is_file():
-    with st.expander("راهنمای فیلدها و خروجی برنامه"):
-        st.markdown(guide_path.read_text(encoding="utf-8"))
-level_one_guide=Path(__file__).resolve().parent/"docs"/"LEVEL_ONE_FA.md"
-if level_one_guide.is_file():
-    with st.expander("راهنمای شاخص‌های سطح ۱، تداوم و حجم هم‌ساعت"):
-        st.markdown(level_one_guide.read_text(encoding="utf-8"))
-lifecycle_guide=Path(__file__).resolve().parent/"docs"/"SIGNAL_LIFECYCLE_FA.md"
-if lifecycle_guide.is_file():
-    with st.expander("راهنمای چرخه عمر و ارزیابی سیگنال‌ها"):
-        st.markdown(lifecycle_guide.read_text(encoding="utf-8"))
-entry_guide=Path(__file__).resolve().parent/"docs"/"ENTRY_QUALITY_FA.md"
-if entry_guide.is_file():
-    with st.expander("راهنمای VWAP، نقدشوندگی و کیفیت نقطه ورود"):
-        st.markdown(entry_guide.read_text(encoding="utf-8"))
-accumulation_guide=Path(__file__).resolve().parent/"docs"/"ACCUMULATION_FA.md"
-if accumulation_guide.is_file():
-    with st.expander("راهنمای انباشت و شکست"):
-        st.markdown(accumulation_guide.read_text(encoding="utf-8"))
+show_advanced=st.sidebar.checkbox('نمایش ابزارهای پیشرفته و تب‌های قبلی',key='show_advanced')
+if show_advanced:
+    guide_path=Path(__file__).resolve().parent/"OUTPUT_GUIDE_FA.md"
+    if guide_path.is_file():
+        with st.expander("راهنمای فیلدها و خروجی برنامه"):
+            st.markdown(guide_path.read_text(encoding="utf-8"))
+    level_one_guide=Path(__file__).resolve().parent/"docs"/"LEVEL_ONE_FA.md"
+    if level_one_guide.is_file():
+        with st.expander("راهنمای شاخص‌های سطح ۱، تداوم و حجم هم‌ساعت"):
+            st.markdown(level_one_guide.read_text(encoding="utf-8"))
+    lifecycle_guide=Path(__file__).resolve().parent/"docs"/"SIGNAL_LIFECYCLE_FA.md"
+    if lifecycle_guide.is_file():
+        with st.expander("راهنمای چرخه عمر و ارزیابی سیگنال‌ها"):
+            st.markdown(lifecycle_guide.read_text(encoding="utf-8"))
+    entry_guide=Path(__file__).resolve().parent/"docs"/"ENTRY_QUALITY_FA.md"
+    if entry_guide.is_file():
+        with st.expander("راهنمای VWAP، نقدشوندگی و کیفیت نقطه ورود"):
+            st.markdown(entry_guide.read_text(encoding="utf-8"))
+    accumulation_guide=Path(__file__).resolve().parent/"docs"/"ACCUMULATION_FA.md"
+    if accumulation_guide.is_file():
+        with st.expander("راهنمای انباشت و شکست"):
+            st.markdown(accumulation_guide.read_text(encoding="utf-8"))
 with st.sidebar:
     st.subheader("اجرای محلی")
     st.caption("دریافت داده بازار فقط در فرایند مستقل موتور انجام می‌شود؛ این صفحه صرفاً داده‌های محلی را بازخوانی می‌کند.")
@@ -631,6 +639,17 @@ def render() -> None:
     if source == "demo":
         st.warning("حالت نمایشی: داده‌ها مصنوعی‌اند؛ هیچ اتصال زنده‌ای به بازار انجام نشده است.")
 
+    if not show_advanced:
+        from opportunity_store import read_opportunities
+        from opportunity_view import render_opportunities
+        try:
+            data=opportunity_snapshot(str(view_settings.database_path),database_revision(view_settings.database_path),source)
+            render_opportunities(data,status,view_settings,view_settings.database_path)
+        except Exception as exc:
+            st.error(f"خواندن فرصت‌ها ممکن نشد ({type(exc).__name__}). مسیر پایگاه و اجرای موتور را بررسی کنید.")
+        return
+
+    st.info('این بخش، ابزارها و سیگنال‌های قواعد قبلی را حفظ می‌کند. فرصت‌ها و هشدارهای موتور جدید در نمای ساده هستند؛ شروط و امتیازهای دو مسیر را یکی نگیرید.')
     with st.expander("وضعیت موتور و داده", expanded=False):
         st.write("منبع:", source)
         st.write("وضعیت:", status.get("state", "نامشخص"))

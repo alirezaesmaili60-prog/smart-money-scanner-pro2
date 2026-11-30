@@ -88,6 +88,7 @@ def test_dashboard_automatically_checks_all_and_refreshes_only_downloaded_symbol
     async def forbidden(*a,**k):raise AssertionError('UI attempted HTTP')
     monkeypatch.setattr('httpx.AsyncClient.send',forbidden)
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=30)
+    app.checkbox(key='show_advanced').check().run(timeout=30)
     finish_history(app)
     assert not app.exception
     assert app.checkbox(key='accumulation_all_symbols').value is True
@@ -133,6 +134,7 @@ def test_newly_received_symbols_are_not_hidden_by_initial_empty_catalog_cache(tm
     write_status(s.status_path,dict(source='live',state='outside_hours',database_path=str(s.database_path)))
     monkeypatch.setenv('TSE_STATUS_PATH',str(s.status_path))
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
+    app.checkbox(key='show_advanced').check().run(timeout=30)
     assert not app.exception
     seed_logs(s,count=3)
     app.run(timeout=20)

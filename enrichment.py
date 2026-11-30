@@ -49,6 +49,8 @@ class _CacheEntry:
     received_at: datetime
     classification_day: date
     normalized_symbol: str
+    separate_state: bool = False
+    sector_code: str | None = None
 
 
 def _symbol(value: str) -> str:
@@ -195,6 +197,8 @@ class OfficialEnricher:
         self.last_error_count = 0
         self.last_errors: list[dict] = []
         self._cooldown_until: datetime | None = None
+        self._priority_codes: set[str] = set()
+        self._priority_rank: dict[str,int] = {}
         self._client = httpx.AsyncClient(
             trust_env=False, verify=True, timeout=settings.timeout_seconds,
             limits=httpx.Limits(max_connections=2, max_keepalive_connections=2),
@@ -207,19 +211,30 @@ class OfficialEnricher:
     async def close(self):
         await self._client.aclose()
 
+    def prioritize(self,codes):
+        """Refresh active/new-route candidates while reserving budget for discovery."""
+        values=list(dict.fromkeys(str(code) for code in codes if str(code).isdigit()))
+        self._priority_codes=set(values)
+        self._priority_rank={code:index for index,code in enumerate(values)}
+
     def _candidate(self, stock: StockSnapshot) -> bool:
         if stock.instrument_type in {"other", "unsupported"}:
             return False
-        if not all(_positive(value) for value in (stock.last_price, stock.previous_close,
-                                                  stock.base_volume, stock.total_volume,
+        values=(stock.last_price, stock.previous_close, stock.total_volume,
                                                   stock.real_buy_volume, stock.real_buy_count,
-                                                  stock.real_sell_volume, stock.real_sell_count)):
+                                                  stock.real_sell_volume, stock.real_sell_count)
+        if not getattr(self.settings,'opportunity_engine_enabled',False):values=values+(stock.base_volume,)
+        if not all(_positive(value) for value in values):
             return False
         if max(stock.real_buy_volume, stock.real_sell_volume) > stock.total_volume:
             return False
         power = (stock.real_buy_volume / stock.real_buy_count) / (stock.real_sell_volume / stock.real_sell_count)
         per_capita = stock.real_buy_volume * stock.last_price / stock.real_buy_count / 10
         change = (stock.last_price / stock.previous_close - 1) * 100
+        if getattr(self.settings,'opportunity_engine_enabled',False):
+            # Detection is independent of nominal order size, base volume and
+            # the old +3% price gate. Tradability is still verified by HTTPS.
+            return power>=self.settings.buyer_power_min and stock.real_buy_volume>stock.real_sell_volume
         return (power >= self.settings.buyer_power_min
                 and per_capita >= self.settings.per_capita_min
                 and stock.total_volume / stock.base_volume >= self.settings.volume_ratio_min
@@ -278,13 +293,22 @@ class OfficialEnricher:
     async def _request(self, stock: StockSnapshot) -> _CacheEntry:
         if not stock.inscode.isdigit():
             raise EnrichmentError("Invalid instrument code")
-        payload, received_at,reference = await self._get_json(ENDPOINT.format(stock.inscode))
-        metadata = parse_instrument_info(payload, stock, reference.reference_at, self.settings.max_source_skew_seconds)
-        if metadata.state_changed_at is not None:
-            metadata=replace(metadata,state_changed_at=reference.normalize(metadata.state_changed_at))
+        prior=self._cache.get(stock.inscode)
+        reusable=(prior is not None and prior.separate_state and prior.normalized_symbol==_symbol(stock.symbol)
+                  and prior.sector_code==stock.sector_code
+                  and prior.classification_day==self._clock().astimezone(TEHRAN).date())
+        if reusable:
+            metadata=replace(prior.metadata,trading_status=None,state_changed_at=None)
+            received_at=self._clock()
+        else:
+            payload, received_at,reference = await self._get_json(ENDPOINT.format(stock.inscode))
+            metadata = parse_instrument_info(payload, stock, reference.reference_at, self.settings.max_source_skew_seconds)
+            if metadata.state_changed_at is not None:
+                metadata=replace(metadata,state_changed_at=reference.normalize(metadata.state_changed_at))
+        separate=metadata.instrument_type=='equity' and metadata.trading_status is None
         # Preserve validated classification even if the separate state request
         # fails. Its status remains None; old tradability is never fabricated.
-        partial = _CacheEntry(metadata, received_at, received_at.astimezone(TEHRAN).date(), _symbol(stock.symbol))
+        partial = _CacheEntry(metadata, received_at, received_at.astimezone(TEHRAN).date(), _symbol(stock.symbol),separate,stock.sector_code)
         self._cache[stock.inscode] = partial
         if metadata.instrument_type == "equity" and metadata.trading_status is None:
             try:
@@ -299,7 +323,7 @@ class OfficialEnricher:
                 status,changed=parse_closing_price_state(state_payload,stock.inscode,reference.reference_at,self.settings.max_source_skew_seconds,
                             allow_request_bound_placeholder=True,expected_stock=stock,max_data_age_seconds=self.settings.max_data_age_seconds)
             metadata = replace(metadata,trading_status=status,state_changed_at=reference.normalize(changed) if changed is not None else None)
-        return _CacheEntry(metadata,received_at,received_at.astimezone(TEHRAN).date(),_symbol(stock.symbol))
+        return _CacheEntry(metadata,received_at,received_at.astimezone(TEHRAN).date(),_symbol(stock.symbol),separate,stock.sector_code)
 
     async def enrich(self, snapshot: MarketSnapshot) -> MarketSnapshot:
         self.last_error_count = 0
@@ -314,6 +338,11 @@ class OfficialEnricher:
         candidates = []
         for stock in snapshot.stocks:
             cache = self._cache.get(stock.inscode)
+            if ((stock.instrument_type or '').lower() in {'other','unsupported'} or
+                    cache and cache.sector_code is not None and cache.sector_code!=stock.sector_code):
+                self._cache.pop(stock.inscode,None)
+                self._attempted_at.pop(stock.inscode,None)
+                cache=None
             if cache and cache.normalized_symbol != _symbol(stock.symbol):
                 self._cache.pop(stock.inscode, None)
                 self._attempted_at.pop(stock.inscode, None)
@@ -333,6 +362,18 @@ class OfficialEnricher:
             self._attempted_at.get(stock.inscode, datetime.min.replace(tzinfo=timezone.utc)),
             -(stock.real_buy_volume - stock.real_sell_volume) * stock.last_price,
         ))
+        budget=self.settings.enrichment_max_per_cycle
+        selected=candidates[:budget]
+        if self._priority_codes and budget>1:
+            preferred=[s for s in candidates if s.inscode in self._priority_codes]
+            preferred.sort(key=lambda stock:self._priority_rank[stock.inscode])
+            # At least one slot (40% with the default five) remains available
+            # for rotation. No expired active status is carried forward.
+            reserved=min(len(preferred),max(1,budget-int(math.ceil(budget*.4))))
+            selected=preferred[:reserved]
+            chosen={s.inscode for s in selected}
+            rest=[s for s in candidates if s.inscode not in chosen]
+            selected+=rest[:budget-len(selected)]
         semaphore = asyncio.Semaphore(self.settings.enrichment_concurrency)
 
         async def update(stock):
@@ -354,7 +395,7 @@ class OfficialEnricher:
                     self.last_errors.append({"inscode":stock.inscode,"reason":reason})
                     LOGGER.warning("Official instrument enrichment failed for %s: %s; remains unverified",stock.inscode,reason)
 
-        await asyncio.gather(*(update(stock) for stock in candidates[:self.settings.enrichment_max_per_cycle]))
+        await asyncio.gather(*(update(stock) for stock in selected))
         now = self._clock()
         stocks = []
         sector_names = {}

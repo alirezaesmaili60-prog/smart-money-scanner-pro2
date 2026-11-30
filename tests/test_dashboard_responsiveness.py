@@ -39,6 +39,7 @@ def test_live_refresh_and_signal_history_continue_while_history_is_busy(tmp_path
         initialized.append(1);real_init(self,*args,**kwargs)
     monkeypatch.setattr(Database,'__init__',count_init)
     app=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py'))
+    app.session_state['show_advanced']=True
     try:
         app.run(timeout=4)
         assert not app.exception and started.wait(timeout=1)

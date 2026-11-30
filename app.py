@@ -26,6 +26,8 @@ from enrichment import OfficialEnricher
 from fetcher import TSEFetcher
 from recording import append_snapshot
 from source_clock import snapshot_business_time
+from opportunities import assess_batch, VERSION as OPPORTUNITY_VERSION
+from opportunity_store import OpportunityStore
 
 log = logging.getLogger("tse_engine")
 UTC = timezone.utc
@@ -66,6 +68,8 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
         enricher = None
         volume_history = None
         intraday_volume = None
+        opportunities = None
+        opportunity_dispatcher = None
         state = {"state": "starting", "source": "demo" if demo else "live",
                  "database_path": str(settings.database_path.resolve()), "last_success": None,
                  "last_snapshot": None, "last_poll": None, "warming_up": True,
@@ -76,8 +80,15 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
             intraday_volume = IntradayVolume(settings)
             # Demo cannot send Telegram messages even if credentials are configured.
             alert_settings = replace(settings, telegram_token="", telegram_chat_id="", telegram_proxy=None) if demo else settings
-            dispatcher = TelegramDispatcher(alert_settings, db)
+            legacy_alert_settings=(replace(alert_settings,telegram_token='',telegram_chat_id='',telegram_proxy=None)
+                                   if settings.opportunity_engine_enabled else alert_settings)
+            dispatcher = TelegramDispatcher(legacy_alert_settings, db)
             await dispatcher.start()
+            if settings.opportunity_engine_enabled:
+                opportunities=OpportunityStore(settings)
+                opportunity_dispatcher=TelegramDispatcher(alert_settings,opportunities)
+                await opportunity_dispatcher.start()
+                state['opportunity_version']=OPPORTUNITY_VERSION
             if demo:
                 origin = datetime.now(UTC)
                 # Historical synthetic replay seeds windows without writing fictitious
@@ -106,11 +117,15 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                     dispatcher._refill()
                     if not in_session:
                         state.update(state="outside_hours", error=None)
+                        if opportunities:
+                            opportunities.tick(now,source=state['source'],close_session=local_clock>=clock_time.fromisoformat(settings.market_close))
+                            opportunity_dispatcher._refill()
                     else:
                         snapshot = demo_snapshot(now, 21 + count) if demo else await fetcher.fetch()
                         if metadata and not demo:
                             snapshot = replace(snapshot, stocks=[replace(stock, **metadata.get(stock.inscode, {})) for stock in snapshot.stocks])
                         if enricher:
+                            if opportunities:enricher.prioritize(opportunities.priority_codes(now))
                             snapshot = await enricher.enrich(snapshot)
                             state["enrichment_errors"] = enricher.error_count
                         state["matched_stocks"] = len(snapshot.stocks)
@@ -149,8 +164,15 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                         created = db.persist(result,source=state["source"],assessment_at=datetime.now(UTC))
                         for candidate in created:
                             dispatcher.enqueue(candidate)
+                        if opportunities:
+                            assessment=assess_batch(result,settings,source=state['source'],now=guard_now)
+                            opportunities.persist(assessment)
+                            state['opportunity_funnel']=assessment['counts']
+                            state['opportunity_missing_optional']=assessment['missing_optional']
+                            opportunity_dispatcher._refill()
                         if guard_closed:
                             db.expire_signal_states(guard_now,close_session=True)
+                            if opportunities:opportunities.tick(guard_now,source=state['source'],close_session=True)
                         # Events have a separate durable outbox; refill never blocks polling.
                         dispatcher._refill()
                         state.update(state="running", last_success=datetime.now(UTC).isoformat(),
@@ -165,6 +187,7 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                     day = now.date()
                     if day != cleaned_day:
                         db.cleanup(now)
+                        if opportunities:opportunities.cleanup(now)
                         cleaned_day = day
                 except Exception as exc:
                     # Arbitrary network exception messages can contain URLs/secrets.
@@ -174,6 +197,7 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                     state.update(state="error", error=detail)
                     # A failed fetch is data unavailability, never evidence of selling.
                     db.expire_signal_states(datetime.now(UTC))
+                    if opportunities:opportunities.tick(datetime.now(UTC),source=state['source'])
                     dispatcher._refill()
                     log.error("Polling cycle failed: %s", detail)
                 write_status(settings.status_path, state)
@@ -196,6 +220,9 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                 await enricher.close()
             if dispatcher:
                 await dispatcher.close()
+            if opportunity_dispatcher:
+                await opportunity_dispatcher.close()
+            if opportunities:opportunities.close()
             db.close()
             state["state"] = "stopped" if state["state"] != "error" else "error"
             write_status(settings.status_path, state)

@@ -278,7 +278,9 @@ class Analyzer:
         entry=assess_entry(stock,timestamp=symbol_timestamp,quality_ok=valid and not quality and entry_fresh,
                            queue_status=queue,turnover_5m=turnover_5m,settings=self.settings)
         entry.update(assessed_at=entry_now.isoformat(),source_age_seconds=entry_age,
-                     clock_basis="symbol_source" if stock.source_timestamp is not None else "snapshot_fallback")
+                     clock_basis="symbol_source" if stock.source_timestamp is not None else "snapshot_fallback",
+                     instrument_verified=instrument in {"stock", "equity", "common_stock"},
+                     tradable_verified=status in {"active", "trading", "a"})
         if not entry_fresh:
             entry.update(status="invalid",entry_score=None,limits_passed=None)
             entry["reasons"].append("stale_symbol_data" if entry_age>self.settings.max_data_age_seconds else "future_symbol_data")

@@ -179,6 +179,7 @@ def test_management_tab_filters_and_exports_only_current_candidates(tmp_path, mo
     async def forbidden(*args, **kwargs):raise AssertionError('Dashboard attempted HTTP')
     monkeypatch.setattr('httpx.AsyncClient.send', forbidden)
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1]/'dashboard.py')).run(timeout=20)
+    app.checkbox(key='show_advanced').check().run(timeout=30)
     assert not app.exception
     assert app.tabs[0].label == 'داشبورد مدیریتی' and len(app.tabs) == 11
     def strict_table():
