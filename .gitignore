@@ -4,6 +4,7 @@ __pycache__/
 .coverage
 htmlcov/
 .env
+.streamlit/secrets.toml
 .env.*
 !.env.example
 *.db

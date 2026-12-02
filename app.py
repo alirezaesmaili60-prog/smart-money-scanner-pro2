@@ -1,4 +1,4 @@
-"""Local engine entry point. The Streamlit UI never starts a polling loop."""
+"""Engine entry point; local and explicitly selected public-cloud execution."""
 from __future__ import annotations
 
 import argparse
@@ -56,7 +56,7 @@ def load_metadata(path: Path | None) -> dict:
 
 
 async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = None,
-                     stop: asyncio.Event | None = None) -> dict:
+                     stop: asyncio.Event | None = None, public_cloud: bool = False) -> dict:
     """Run until shutdown or a finite cycle budget; no remote access in demo."""
     stop = stop or asyncio.Event()
     lock = FileLock(str(settings.database_path) + ".engine.lock")
@@ -71,13 +71,13 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
         opportunities = None
         opportunity_dispatcher = None
         state = {"state": "starting", "source": "demo" if demo else "live",
-                 "database_path": str(settings.database_path.resolve()), "last_success": None,
+                 "database_path": str(settings.database_path.resolve()), "engine_pid":os.getpid(), "last_success": None,
                  "last_snapshot": None, "last_poll": None, "warming_up": True,
                  "error": None, "signals": 0,"history_enabled":settings.volume_history_enabled and not demo}
         try:
             metadata = load_metadata(settings.metadata_path)
             analyzer = Analyzer(settings)
-            intraday_volume = IntradayVolume(settings)
+            intraday_volume = IntradayVolume(settings, retention_days=45 if public_cloud else 180)
             # Demo cannot send Telegram messages even if credentials are configured.
             alert_settings = replace(settings, telegram_token="", telegram_chat_id="", telegram_proxy=None) if demo else settings
             legacy_alert_settings=(replace(alert_settings,telegram_token='',telegram_chat_id='',telegram_proxy=None)
@@ -161,7 +161,9 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                                     pattern=json.loads(metric.accumulation_json)
                                     pattern.update(status="blocked",reasons=list(pattern.get("reasons",[]))+["outside_trading_session"])
                                     metric.accumulation_json=json.dumps(pattern,ensure_ascii=False,allow_nan=False)
-                        created = db.persist(result,source=state["source"],assessment_at=datetime.now(UTC))
+                        # The public view only reads opportunities. Do not copy
+                        # every full-market raw row into the free host's disk.
+                        created = [] if public_cloud else db.persist(result,source=state["source"],assessment_at=datetime.now(UTC))
                         for candidate in created:
                             dispatcher.enqueue(candidate)
                         if opportunities:
@@ -240,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--clock-source",choices=["local","provider"],help="Explicit source timestamp reference; OS clock is never changed")
     args = parser.parse_args(argv)
     if args.live and not args.ack_local:
-        parser.error("--live requires --ack-local; never run live polling on a cloud worker")
+        parser.error("--live requires --ack-local; use cloud_app.py for the separate cloud deployment")
     if args.cycles is not None and args.cycles <= 0:
         parser.error("--cycles must be positive")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

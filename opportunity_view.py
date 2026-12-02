@@ -118,7 +118,7 @@ def rows_for_view(records,status,settings,now=None):
     return rows
 
 
-def render_opportunities(data,status,settings,database_path):
+def render_opportunities(data,status,settings,database_path,*,public=False):
     import pandas as pd
     import streamlit as st
     from streamlit.components.v1 import html
@@ -127,12 +127,14 @@ def render_opportunities(data,status,settings,database_path):
     st.caption('دو مسیر مستقل: ورود پول کوتاه‌مدت و انباشت/شکست. مبلغ سفارش، ظرفیت ورود را تغییر می‌دهد؛ تشخیص جریان پول به آن وابسته نیست. قواعد اولیه‌اند و احتمال موفقیت نیستند.')
     with st.expander('راهنمای استفاده از فرصت‌ها'):
         st.markdown('**زیر نظر:** شواهد اولیه وجود دارد؛ تریگر کامل نیست. **ورود قابل بررسی:** شروط مسیر و قیمت برقرارند؛ ظرفیت و مبلغ مرجع را جدا بررسی کنید. **تضعیف/ابطال:** شرایط از دست رفته است. **داده ناکافی:** امکان قضاوت معتبر نداریم. برچسب **ثبت‌شده** یا **نمایشی** به معنی ورود زنده اکنون نیست.')
-        st.caption('دلیل، زمان و جزئیات هر فرصت را در همان جدول ببینید. هشدارها و علت توقف نمادها در تب سوم هستند؛ ابزارهای قبلی از گزینه کنار صفحه باز می‌شوند.')
+        st.caption('دلیل، زمان و جزئیات هر فرصت را در همان جدول ببینید. هشدارها و علت توقف نمادها در تب سوم هستند؛ '+
+                   ('ابزارهای پیشرفته در نسخه محلی در دسترس‌اند.' if public else 'ابزارهای قبلی از گزینه کنار صفحه باز می‌شوند.'))
     if not settings.opportunity_engine_enabled:
         st.warning('موتور فرصت‌های جدید در تنظیمات خاموش است؛ فرصت تازه تولید نمی‌شود. ابزارهای قبلی از گزینه کنار صفحه در دسترس‌اند.')
     if status.get('error'):st.error('خطای موتور: '+str(status['error']))
     if not data['available']:
-        st.info('موتور فرصت‌های نسخه جدید هنوز روی این پایگاه اجرا نشده است. راه‌انداز و موتور را کامل ببندید و نسخه جدید را اجرا کنید. داده‌های قبلی در ابزارهای پیشرفته محفوظ‌اند.')
+        st.info('موتور ابری در حال آماده‌شدن است؛ وضعیت دریافت بالای صفحه را بررسی کنید.' if public else
+                'موتور فرصت‌های نسخه جدید هنوز روی این پایگاه اجرا نشده است. راه‌انداز و موتور را کامل ببندید و نسخه جدید را اجرا کنید. داده‌های قبلی در ابزارهای پیشرفته محفوظ‌اند.')
         return
     rows=rows_for_view(data['episodes'],status,settings,now)
     current=[row for row in rows if row['current']]
@@ -243,6 +245,9 @@ def render_opportunities(data,status,settings,database_path):
                 st.write('داده‌های تکمیلی ناموجود:',{OPTIONAL.get(key,key):value for key,value in cycle['missing_optional'].items()})
             st.download_button('دریافت گزارش قیف پذیرش JSON',json.dumps(cycle,ensure_ascii=False,indent=2).encode('utf-8'),
                 file_name='opportunity_funnel.json',mime='application/json',key='opportunity_funnel_download')
+        if public:
+            st.caption('این نمای عمومی فقط مشاهده و دریافت گزارش دارد؛ محاسبات سفارشی و انتخاب فایل در نسخه محلی در دسترس‌اند.')
+            return
         st.caption('برای مقایسه آفلاین مسیر قدیم و جدید از ابزار strategy_comparison.py روی snapshotهای ذخیره‌شده استفاده کنید؛ گزارش عملکرد فرضی، احتمال موفقیت زنده نیست.')
         with st.expander('مقایسه آفلاین قدیم و جدید بدون ترمینال'):
             from background_history import start_comparison

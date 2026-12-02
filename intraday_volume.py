@@ -37,8 +37,11 @@ class IntradayVolume:
     including observations persisted before the reset or before a restart.
     """
 
-    def __init__(self, settings, *, clock=None):
+    def __init__(self, settings, *, clock=None, retention_days=180):
         self.settings = settings
+        if isinstance(retention_days,bool) or not isinstance(retention_days,int) or not 1<=retention_days<=365:
+            raise ValueError('Invalid intraday retention')
+        self.retention_days=retention_days
         self.clock = clock or (lambda: datetime.now(UTC))
         self.minimum = getattr(settings, "same_time_min_sessions", 5)
         self.lookback = getattr(settings, "same_time_lookback_sessions", 20)
@@ -86,7 +89,7 @@ class IntradayVolume:
         self._cache_day = day
         self._prior.clear()
         self._sessions.clear()
-        cutoff = (day - timedelta(days=180)).isoformat()
+        cutoff = (day - timedelta(days=self.retention_days)).isoformat()
         with self.connection:
             self.connection.execute("DELETE FROM volume_samples WHERE day < ?", (cutoff,))
             self.connection.execute("DELETE FROM volume_sessions WHERE day < ?", (cutoff,))
