@@ -161,9 +161,8 @@ async def run_engine(settings: Settings, *, demo: bool, cycles: int | None = Non
                                     pattern=json.loads(metric.accumulation_json)
                                     pattern.update(status="blocked",reasons=list(pattern.get("reasons",[]))+["outside_trading_session"])
                                     metric.accumulation_json=json.dumps(pattern,ensure_ascii=False,allow_nan=False)
-                        # The public view only reads opportunities. Do not copy
-                        # every full-market raw row into the free host's disk.
-                        created = [] if public_cloud else db.persist(result,source=state["source"],assessment_at=datetime.now(UTC))
+                        created = db.persist(result,source=state["source"],assessment_at=datetime.now(UTC),
+                                             latest_only=public_cloud)
                         for candidate in created:
                             dispatcher.enqueue(candidate)
                         if opportunities:

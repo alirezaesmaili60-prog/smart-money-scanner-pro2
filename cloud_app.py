@@ -17,11 +17,18 @@ except (ValueError,TypeError):
     st.error('تنظیمات مالک سایت معتبر نیست؛ مقادیر TSE_CLOUD را در Secrets بررسی کنید.')
     st.stop()
 engine=shared_cloud_engine(options)
+show_advanced=st.sidebar.checkbox('نمایش ابزارهای پیشرفته و تب‌های قبلی',key='show_advanced')
 
 
 @st.cache_data(ttl=5,max_entries=4,show_spinner=False)
 def public_data(path,source):
     return read_opportunities(path,source)
+
+
+@st.cache_data(ttl=5,max_entries=4,show_spinner=False)
+def advanced_data(path,source):
+    from public_advanced import read_public_analysis
+    return read_public_analysis(path,source)
 
 
 @st.fragment(run_every=5.)
@@ -43,6 +50,14 @@ def render():
     if status.get('warming_up') and status.get('state')=='running':st.info('پنجره‌های پنج و ده دقیقه در حال تکمیل‌اند؛ دریافت تازه به‌تنهایی به معنی صدور فرصت نیست.')
     if options.demo:st.warning('حالت نمایشی: تمام داده‌ها مصنوعی‌اند و اتصال زنده بازار انجام نمی‌شود.')
     if status.get('error'):st.warning('دریافت بازار ناموفق بوده است. داده ثبت‌شده به معنی فرصت زنده اکنون نیست؛ دسترسی TSETMC از میزبان ابری باید بررسی شود.')
+    if show_advanced:
+        from public_advanced import render_public_advanced
+        try:data=advanced_data(str(settings.database_path),status['source'])
+        except Exception:
+            st.error('خواندن جدول‌های تحلیلی ابری ممکن نشد؛ بازخوانی بعدی دوباره تلاش می‌کند.')
+            return
+        render_public_advanced(data,status,settings)
+        return
     try:data=public_data(str(settings.database_path),status['source'])
     except Exception:
         st.error('خواندن داده ابری ممکن نشد؛ بازخوانی بعدی دوباره تلاش می‌کند.')

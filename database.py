@@ -252,7 +252,7 @@ class Database:
                 values[key] = None
         return values
 
-    def persist(self, result, *, source="unknown", assessment_at=None) -> list[dict[str, Any]]:
+    def persist(self, result, *, source="unknown", assessment_at=None, latest_only=False) -> list[dict[str, Any]]:
         """Atomically save a polling batch and gate initial/second-wave signals."""
         created: list[dict[str, Any]] = []
         with self.engine.begin() as connection:
@@ -303,6 +303,13 @@ class Database:
                     created.append(signal)
             self._observe_lifecycle(connection, result.stocks, {item["id"] for item in created}, source,
                                     assessment_at=utc(assessment_at) if assessment_at is not None else None)
+            if latest_only:
+                # Public cloud retains full current tables and issued signals,
+                # without accumulating every raw polling batch. This is in the
+                # same transaction: readers never observe a half-pruned batch.
+                newest=select(func.max(StockMetricLog.timestamp)).scalar_subquery()
+                connection.execute(delete(StockMetricLog).where(StockMetricLog.timestamp<newest))
+                connection.execute(delete(SectorSnapshot).where(SectorSnapshot.timestamp!=newest))
         return created
 
     @staticmethod

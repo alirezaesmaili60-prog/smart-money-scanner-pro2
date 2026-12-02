@@ -81,7 +81,7 @@ def test_existing_engine_lock_and_disabled_mode_never_spawn_another_collector(tm
     assert CloudEngine(CloudOptions(enabled=False),root=tmp_path,popen=forbidden).touch()=='disabled'
 
 
-def test_public_cloud_pipeline_keeps_opportunities_without_legacy_raw_copies_or_recordings(tmp_path,monkeypatch):
+def test_public_cloud_pipeline_keeps_opportunities_and_current_analysis_without_recordings(tmp_path,monkeypatch):
     import app
     class Analyzer:
         def __init__(self,settings):self.settings=settings
@@ -96,7 +96,7 @@ def test_public_cloud_pipeline_keeps_opportunities_without_legacy_raw_copies_or_
     assert len(data['episodes'])==2 and state['opportunity_funnel']['flow.entry']==1
     assert all(event['alert_status']=='disabled' for event in data['events'])
     with sqlite3.connect(settings.database_path) as db:
-        assert db.execute('SELECT COUNT(*) FROM stock_metric_logs').fetchone()[0]==0
+        assert db.execute('SELECT COUNT(*) FROM stock_metric_logs').fetchone()[0]==1
         assert db.execute('SELECT COUNT(*) FROM buy_signals').fetchone()[0]==0
     assert not settings.recording_path.exists()
 
@@ -123,7 +123,11 @@ def test_public_app_has_no_local_admin_or_path_controls_and_does_not_follow_stat
     assert not app.exception
     assert len(app.tabs)==3 and len(app.tabs[0].dataframe[0].value)==2
     assert not app.text_input and not app.button
-    assert all(item.key!='show_advanced' for item in app.checkbox)
+    assert app.checkbox(key='show_advanced')
+    app.checkbox(key='show_advanced').check().run(timeout=20)
+    assert not app.exception and len(app.tabs)==11
+    assert not app.text_input and not app.button
+    app.checkbox(key='show_advanced').uncheck().run(timeout=20)
     assert not (tmp_path/'wrong.db').exists()
     app.run(timeout=20)
     assert not app.exception and len(read_opportunities(settings.database_path,'live')['events'])==2
