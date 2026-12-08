@@ -1,0 +1,27 @@
+{
+  "status": "READY FOR REVIEW",
+  "tests": {
+    "collected": 870,
+    "passed": 870,
+    "failed": 0,
+    "skipped": 0,
+    "xfailed": 0,
+    "seconds": 42.252
+  },
+  "changed_files": 35,
+  "protected_artifacts_unchanged": [
+    "integration_audit.md",
+    ".runtime/launcher.lock",
+    ".runtime/launcher_dashboard.log",
+    ".runtime/launcher_engine.log",
+    ".runtime/public_cloud/demo/opportunities.db",
+    ".runtime/public_cloud/demo/opportunities.db.schema.lock",
+    ".runtime/public_cloud/demo/status.json",
+    ".runtime/public_cloud/demo/opportunities.db.engine.lock",
+    ".runtime/public_cloud/demo/opportunities.intraday.sqlite3"
+  ],
+  "archive": "/workspace/phase2a-review/smart-money-scanner-pro2-phase2a-review.zip",
+  "archive_bytes": 695948,
+  "archive_sha256": "6c8db73a8dded937e9048f03bc7cea2c1017492e80019f813cb977da78e65ab9",
+  "head": "c732274f431edafc14608fdeef24753f0b5d50fb"
+}
