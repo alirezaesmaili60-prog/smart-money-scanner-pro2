@@ -1,0 +1,16 @@
+{
+  "status": "READY FOR REVIEW",
+  "archive": "/workspace/phase2a-review-fix/smart-money-scanner-pro2-phase2a-review-fix.zip",
+  "bytes": 731505,
+  "sha256": "2d032ec54440edd6f8e24e33a6458de66afbd539fb7b51a450a3c7993a616b67",
+  "tests": {
+    "collected": 909,
+    "passed": 909,
+    "failed": 0,
+    "skipped": 0,
+    "xfailed": 0,
+    "seconds": 40.512
+  },
+  "published": false,
+  "committed": false
+}

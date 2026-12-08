@@ -1,0 +1,625 @@
+{
+  "phase": "2-A",
+  "status": "READY FOR REVIEW",
+  "completed_date": "2026-12-08",
+  "user_timezone": "Asia/Tehran",
+  "repository": "smart-money-scanner-pro2",
+  "initial": {
+    "repository": "/workspace/smart-money-scanner-pro2",
+    "branch": "level-one-preview",
+    "head": "c732274f431edafc14608fdeef24753f0b5d50fb",
+    "status": "?? integration_audit.md\n",
+    "tracked_count": 117,
+    "python": "Python 3.12.14"
+  },
+  "final_git": {
+    "branch": "level-one-preview",
+    "head": "c732274f431edafc14608fdeef24753f0b5d50fb",
+    "committed": false,
+    "pushed": false,
+    "deployed": false
+  },
+  "source_package_sha256": "49c1002b307881df20ae59d98f271ee69bd478070cdecb6284aa4677fd10c71d",
+  "tests": {
+    "empty_public_ui": {
+      "collected": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "xfailed": 0,
+      "seconds": 0.871
+    },
+    "baseline": {
+      "collected": 667,
+      "passed": 667,
+      "failed": 0,
+      "skipped": 0,
+      "xfailed": 0,
+      "seconds": 39.75
+    },
+    "baseline_strict_network": {
+      "collected": 667,
+      "passed": 667,
+      "failed": 0,
+      "skipped": 0,
+      "xfailed": 0,
+      "seconds": 39.344
+    },
+    "targeted": {
+      "collected": 216,
+      "passed": 216,
+      "failed": 0,
+      "skipped": 0,
+      "xfailed": 0,
+      "seconds": 5.026
+    },
+    "final": {
+      "collected": 909,
+      "passed": 909,
+      "failed": 0,
+      "skipped": 0,
+      "xfailed": 0,
+      "seconds": 40.512
+    },
+    "initial_phase2a_final": {
+      "collected": 870,
+      "passed": 870,
+      "failed": 0,
+      "skipped": 0,
+      "xfailed": 0,
+      "seconds": 42.252
+    }
+  },
+  "network_guard": {
+    "socket_connect": "blocked",
+    "socket_connect_ex": "blocked",
+    "external_dns": "blocked",
+    "udp": "blocked",
+    "external_services_used": false
+  },
+  "acceptance": {
+    "AC01": {
+      "status": "PASS",
+      "evidence": "همین repository و HEAD/branch؛ هیچ پروژه دیگری وارد نشد"
+    },
+    "AC02": {
+      "status": "PASS",
+      "evidence": "namespace و reader افزودنی؛ اسکنر مستقل جدید نیست"
+    },
+    "AC03": {
+      "status": "PASS",
+      "evidence": "حفظ API محلی، launcher، fixture و UI؛ اجرای عملی Windows/بازار NOT TESTED"
+    },
+    "AC04": {
+      "status": "PASS",
+      "evidence": "در public entry/runtime/worker و کلاینت‌های برنامه هیچ دریافت بیرونی مجاز نیست؛ مرز برنامه است نه sandbox Python"
+    },
+    "AC05": {
+      "status": "PASS",
+      "evidence": "Refresh/restart/multiple viewers/worker و تنظیم ناسازگار collector راه نمی‌اندازند"
+    },
+    "AC06": {
+      "status": "PASS",
+      "evidence": "فقط JSON منتخب allowlisted؛ مسیر عمومی DB را باز نمی‌کند"
+    },
+    "AC07": {
+      "status": "PASS",
+      "evidence": "data_asof و ردیف‌های جاری، نه generated_at، مبنای STALE هستند"
+    },
+    "AC08": {
+      "status": "PASS",
+      "evidence": "No Data/Invalid هیچ fallback شبکه ندارند"
+    },
+    "AC09": {
+      "status": "PASS",
+      "evidence": "actual/demo/unknown متمایز؛ provenance مختلط رد می‌شود؛ شکاف legacy DB حل نشده"
+    },
+    "AC10": {
+      "status": "PASS",
+      "evidence": "فقط fixture مصنوعی؛ allowlist بازگشتی و منع فیلد/متن خصوصی"
+    },
+    "AC11": {
+      "status": "PASS",
+      "evidence": "۱۵ فایل حساس byte-identical؛ alert و collector فقط guard؛ مقایسه AST و golden"
+    },
+    "AC12": {
+      "status": "PASS",
+      "evidence": "A01: ۲۴ بخش خروجی + هش ورودی + UI یکسان با baseline"
+    },
+    "AC13": {
+      "status": "PASS",
+      "evidence": "قرارداد مستقل با manual instrument، پنج gate و SCREEN مستقل"
+    },
+    "AC14": {
+      "status": "PASS",
+      "evidence": "None و NOT_EVALUATED؛ بدون scoring/decision فعال"
+    },
+    "AC15": {
+      "status": "PASS",
+      "evidence": "DB/hash/schema/config/retention/cleanup/upsert/unique ثابت"
+    },
+    "AC16": {
+      "status": "PASS",
+      "evidence": "909 tests passed after review fix"
+    },
+    "AC17": {
+      "status": "PASS",
+      "evidence": "صفر failed/skipped/xfail؛ تست‌های cloud قدیمی عمداً با معیار ممنوعیت جایگزین شدند"
+    },
+    "AC18": {
+      "status": "PASS",
+      "evidence": "README، راهنمای cloud/Windows و دو گزارش مرحله"
+    },
+    "AC19": {
+      "status": "PASS",
+      "evidence": "rollback فایل‌محور با هش کل تغییرات و امتناع از دست‌زدن به فایل کاربر؛ روی کپی آزموده می‌شود"
+    },
+    "AC20": {
+      "status": "PASS",
+      "evidence": "بدون commit/push/merge/deploy، بازار، Telegram واقعی، سفارش یا انتشار داده"
+    }
+  },
+  "A01": {
+    "status": "PASS",
+    "input_hash": "7ee2fbaa7986cd24f2352f9d833a2399a8cb59bad3ddb5ed37ee63f84c62553e",
+    "section_hashes": {
+      "accumulation": "949fcad50b83301ff07facaf7dd2bda31de9d8535aa83137c7c37a0104560886",
+      "alert_contexts": "6f55a378e16efe52edc9b75505fd4ae7ea0613e50bee9f9c02e52e0e09b1226c",
+      "daily_backtest": "118442ca2bd44656ff2aff76c0fb96607088a815a127c00aa5310819730bb9c7",
+      "entry_quality": "7e14dc8b9d635100bafacfd3dac4fb9fd5bfc6c8ab22d2408c61408499df621b",
+      "lifecycle_events": "6f7490cb1bf222c97754ce0d23d176dd0c3701046549986dd204414e450fb6ca",
+      "lifecycle_outbox": "e0470da6c43f0c94c21aa1859a15c80f73b32190addede98c60af9b74eb122a3",
+      "lifecycle_states": "3eb7535c9d745898e6bf743f36bb5b263a2980fdf56c86c1e0b4440aafddf294",
+      "opportunity_assessments": "9478475ff23ae8d5660929e4257bd3ad89f58c82070ab49b5fa1283f3c800676",
+      "opportunity_outbox": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "opportunity_tables": "0627ad69e2aca24c79274859e76a499aea336faf20685abd043c1ab702f66d36",
+      "replay": "01b248b32765a2d818c2ce6103cd24009a5d6bdf2704a500b08d15153b16f0de",
+      "replay_events": "9c9ea12e741bf6b623215c75cbc57ee841595eb05130b13720f1893d4340080d",
+      "replay_signals": "c61c693e16b28845f0f1b696c1396719c2f3ba9d98464be403ff7314616c5034",
+      "replay_states": "5a51bdd095eecd5e9e221d0019aa8ea18e83b3ae81f89c3635d1bba749314dc7",
+      "same_time_multiday": "2eb28ec8ccb841df3fdfa445d8618e227da1c5003999c90990305fbbc41a87d1",
+      "scanner_all_ticks": "4049cb31ffcffc1b2289ba2a8e37f74af7fb6a5a42b3dcf3a1b801a8adf6d530",
+      "scanner_db": "ebd6d62eef664b9e330757cc971584438038707034c0976f9822a40c51e7932a",
+      "scanner_events": "b50bd4a26a32583ec601b8670efd1340933cc977950efe0bd1982841fe06936f",
+      "scanner_outbox": "46240f5df95e07face248b858d50f1e7be98c687d82ddfbb8c815fa5cedba257",
+      "scanner_states": "55b314a248c987cbb19eb8b9c150c7553b4f3d73365a100ab92d453e44578c20",
+      "second_wave_issued": "3db6a13c92d6db013a5030141590d7640683d885301899d5fc18e309ac1f1f69",
+      "second_wave_outbox_after": "a670306827bae33446b1337f644579779606185864ae74d3acf2cff31c076e3e",
+      "second_wave_outbox_before": "490f41eb338a725f7b0683f9c310790d132e42ac918208da90a0ebf4e01954da",
+      "second_wave_signals": "515f4cf8eeb0fa89bfd951cb7a223b181c89f44b2858855959aa833ff96b2be1"
+    },
+    "local_ui_hash": "af547f9ff661dcb4d370bb11c5108b1e2ed4c0d1f7267ba20776563d5847ebce",
+    "normalizations": [
+      "temporary replay output database path → <TEMP>/replayed.db",
+      "local UI temporary history path prefix → <TEMP>",
+      "local UI observed-age display → <execution_clock_age> (execution-time derived display, not financial evidence)",
+      "local UI date-input default → <execution_calendar_default> (calendar default only)"
+    ],
+    "coverage": {
+      "scanner_ticks": 50,
+      "scanner_stocks_each_tick": 4,
+      "same_time_ticks": 22,
+      "accumulation_variants": 3,
+      "opportunity_batches": 5,
+      "daily_signals": 3,
+      "second_wave_issued_per_step": [
+        1,
+        0,
+        0,
+        1,
+        0
+      ],
+      "simple_tabs": 3,
+      "advanced_tabs": 11,
+      "simple_tables": 7,
+      "advanced_tables": 11
+    }
+  },
+  "A24": {
+    "status": "PASS",
+    "public_collection_calls": 0,
+    "collector_children_started": 0,
+    "scenarios": [
+      "fresh",
+      "stale",
+      "missing",
+      "corrupt",
+      "hash",
+      "schema",
+      "future_time",
+      "demo",
+      "unknown",
+      "refresh",
+      "restart",
+      "direct_worker",
+      "conflicting_settings"
+    ],
+    "review_fix": "empty and history-only actual exports: NO DATA; no fallback network"
+  },
+  "frozen_models": [
+    "heuristic-v1",
+    "supplementary-v1",
+    "level-one-v1",
+    "daily-level-one-v1",
+    "entry-context-v1",
+    "accumulation-v1",
+    "opportunities-v1",
+    "daily_backtest.study",
+    "comparative-observed-event-returns-v1",
+    "legacy lifecycle/flow/breakout/alert rules"
+  ],
+  "frozen_source_hashes": {
+    "analyzer.py": {
+      "before": "9c4be4e006a46e55dc01745219926de6a1dd814732e230d04d2514a32e212a96",
+      "after": "9c4be4e006a46e55dc01745219926de6a1dd814732e230d04d2514a32e212a96",
+      "unchanged": true
+    },
+    "signal_quality.py": {
+      "before": "d1c7cf44f962777834ec81060075427d8c5b027f2fd36714fb738906b14063eb",
+      "after": "d1c7cf44f962777834ec81060075427d8c5b027f2fd36714fb738906b14063eb",
+      "unchanged": true
+    },
+    "level_one.py": {
+      "before": "afb090376922958f7892a4c3ff21d8b40df2d71028214d51b4e39c6704ff0949",
+      "after": "afb090376922958f7892a4c3ff21d8b40df2d71028214d51b4e39c6704ff0949",
+      "unchanged": true
+    },
+    "history_features.py": {
+      "before": "8b6deca14075d22a0a421ad92cef7b8b80f1a944379995be59b5a0e806591bd2",
+      "after": "8b6deca14075d22a0a421ad92cef7b8b80f1a944379995be59b5a0e806591bd2",
+      "unchanged": true
+    },
+    "confirmation.py": {
+      "before": "42d5c60f4890aba2a9c1a37a4f7faf7fa1742eb1ec114f70b19329e641a73321",
+      "after": "42d5c60f4890aba2a9c1a37a4f7faf7fa1742eb1ec114f70b19329e641a73321",
+      "unchanged": true
+    },
+    "entry_quality.py": {
+      "before": "7fd7844e3d6680aca4db090ddd2f103084d335f23a9847ee90056b6076f67d77",
+      "after": "7fd7844e3d6680aca4db090ddd2f103084d335f23a9847ee90056b6076f67d77",
+      "unchanged": true
+    },
+    "accumulation.py": {
+      "before": "77de31b5c955b370dabd881637fcb2ebcb95c2314d5eef8419a84de222e13d81",
+      "after": "77de31b5c955b370dabd881637fcb2ebcb95c2314d5eef8419a84de222e13d81",
+      "unchanged": true
+    },
+    "opportunities.py": {
+      "before": "7221e84c977b9b8aa2b098fa69c18722872dc1d34dcc65f712437c8a7a2eec14",
+      "after": "7221e84c977b9b8aa2b098fa69c18722872dc1d34dcc65f712437c8a7a2eec14",
+      "unchanged": true
+    },
+    "lifecycle.py": {
+      "before": "ec5465553768d36453a9479e4f9d4c268e97e8d8b9e4cfb0e0813e5b7b808f84",
+      "after": "ec5465553768d36453a9479e4f9d4c268e97e8d8b9e4cfb0e0813e5b7b808f84",
+      "unchanged": true
+    },
+    "database.py": {
+      "before": "72323a53f5c47154566dc20f8e2e799ee55583979ce801e87b81fa93f4932710",
+      "after": "72323a53f5c47154566dc20f8e2e799ee55583979ce801e87b81fa93f4932710",
+      "unchanged": true
+    },
+    "opportunity_store.py": {
+      "before": "6dbd9b5a389c36c289ac5219b3dc696fc4c36da480194ac61052cd9889ec4fe9",
+      "after": "6dbd9b5a389c36c289ac5219b3dc696fc4c36da480194ac61052cd9889ec4fe9",
+      "unchanged": true
+    },
+    "daily_backtest.py": {
+      "before": "b982bbdcf25b2dc193e75b55a4d351eb66aa41cae746efcbda810cb6ff1c0282",
+      "after": "b982bbdcf25b2dc193e75b55a4d351eb66aa41cae746efcbda810cb6ff1c0282",
+      "unchanged": true
+    },
+    "evaluation_report.py": {
+      "before": "753339e9d043bb22b19ca2ac67b1ba05688b901902d2ed0d5b47cd59d57214a3",
+      "after": "753339e9d043bb22b19ca2ac67b1ba05688b901902d2ed0d5b47cd59d57214a3",
+      "unchanged": true
+    },
+    "replay.py": {
+      "before": "b5712d9073c317b23abf268926150e4e5e5079c3fc9a873784c25bb544550020",
+      "after": "b5712d9073c317b23abf268926150e4e5e5079c3fc9a873784c25bb544550020",
+      "unchanged": true
+    },
+    "alert.py": {
+      "before": "5616607d11b381328b265cf3823463aeb02db10278a0aa2cc31fc5b86f6e1696",
+      "after": "bff25ef43b7c281eee41b0a9288ac38b15d1a3dbc395ccfa326406d3d0b049cc",
+      "unchanged": false
+    },
+    "config.py": {
+      "before": "9f9e6a92ac823f0bcb7d0cf6f78df92d5b80c0b73321c12eb93363694a45074c",
+      "after": "9f9e6a92ac823f0bcb7d0cf6f78df92d5b80c0b73321c12eb93363694a45074c",
+      "unchanged": true
+    }
+  },
+  "guard_only_ast_comparison": {
+    "alert.py": true,
+    "app.py": true,
+    "fetcher.py": true,
+    "history.py": true,
+    "enrichment.py": true,
+    "volume_history.py": true,
+    "diagnose_live.py": true,
+    "launcher.py": true
+  },
+  "protected_files": {
+    "config.py": {
+      "sha256": "9f9e6a92ac823f0bcb7d0cf6f78df92d5b80c0b73321c12eb93363694a45074c",
+      "unchanged": true
+    },
+    "database.py": {
+      "sha256": "72323a53f5c47154566dc20f8e2e799ee55583979ce801e87b81fa93f4932710",
+      "unchanged": true
+    },
+    "opportunity_store.py": {
+      "sha256": "6dbd9b5a389c36c289ac5219b3dc696fc4c36da480194ac61052cd9889ec4fe9",
+      "unchanged": true
+    },
+    "integration_audit.md": {
+      "sha256": "39512444fa0a94a294569433c1811e4eda72d8bf8a53a3142ceb7ded31cf4af6",
+      "unchanged": true
+    },
+    "intraday_volume.py": {
+      "sha256": "d766237794b416741fef9dc5318dfe1b66fc2f062a62cf35a070146046f21053",
+      "unchanged": true
+    },
+    ".runtime/public_cloud/demo/opportunities.db": {
+      "sha256": "eb15df6b9fc5bbf0b534c62528a3070458f9c83fccd671505c83f1c03f264a0e",
+      "unchanged": true
+    },
+    ".runtime/public_cloud/demo/opportunities.intraday.sqlite3": {
+      "sha256": "915e5d8ec65a53f03e64c0244777ec790265f47fbec6cec79ad8e5ed26c9abb6",
+      "unchanged": true
+    }
+  },
+  "files": [
+    {
+      "path": "HISTORY_WINDOWS.md",
+      "action": "modified",
+      "reason": "روشن‌کردن حفظ تاریخچه محلی و منع دریافت عمومی"
+    },
+    {
+      "path": "LIVE_WINDOWS.md",
+      "action": "modified",
+      "reason": "روشن‌کردن تأیید محلی و حدود تضمین دستگاه"
+    },
+    {
+      "path": "README.md",
+      "action": "modified",
+      "reason": "اصلاح توصیف collector ابری و پیوند راهنما؛ دریافت محلی حفظ شد"
+    },
+    {
+      "path": "WINDOWS_LAUNCHER.md",
+      "action": "modified",
+      "reason": "حفظ راه‌انداز و تفکیک reader عمومی"
+    },
+    {
+      "path": "alert.py",
+      "action": "modified",
+      "reason": "guard ارسال بیرونی؛ قوانین هشدار، retry و outbox ثابت"
+    },
+    {
+      "path": "app.py",
+      "action": "modified",
+      "reason": "guard قبل از lock/DB/کلاینت؛ public_cloud حتی demo رد؛ پیام CLI روشن‌تر"
+    },
+    {
+      "path": "cloud_app.py",
+      "action": "modified",
+      "reason": "شروع collector حذف؛ reader/metadata/stale و همان تب‌ها"
+    },
+    {
+      "path": "cloud_runtime.py",
+      "action": "modified",
+      "reason": "حذف subprocess/restart/engine lock؛ reader محدود و تنظیمات ناسازگار fail-closed"
+    },
+    {
+      "path": "cloud_worker.py",
+      "action": "modified",
+      "reason": "ورودی worker قدیمی با exit=2 قبل از app/DB/HTTP متوقف می‌شود"
+    },
+    {
+      "path": "diagnose_live.py",
+      "action": "modified",
+      "reason": "guard پیش از تشخیص سیستم و HTTP"
+    },
+    {
+      "path": "docs/FREE_CLOUD_FA.md",
+      "action": "modified",
+      "reason": "راهنمای reader، Export، وضعیت‌ها، محدودیت فیزیکی دستگاه و نبود انتشار"
+    },
+    {
+      "path": "docs/PHASE_2A_IMPLEMENTATION_REPORT_FA.md",
+      "action": "created",
+      "reason": "گزارش انسانی الزامی مرحله"
+    },
+    {
+      "path": "docs/PHASE_2A_VALIDATION.json",
+      "action": "created",
+      "reason": "گزارش ماشینی الزامی مرحله"
+    },
+    {
+      "path": "enrichment.py",
+      "action": "modified",
+      "reason": "guard قبل از کلاینت و درخواست هویت/وضعیت"
+    },
+    {
+      "path": "fetcher.py",
+      "action": "modified",
+      "reason": "guard قبل از ساخت کلاینت و درخواست MarketWatch/ClientType"
+    },
+    {
+      "path": "history.py",
+      "action": "modified",
+      "reason": "guard کلاینت/درخواست daily API؛ HistoryStore/upsert ثابت"
+    },
+    {
+      "path": "launcher.py",
+      "action": "modified",
+      "reason": "guard قبل از نوشتن فایل و subprocess در نقش reader"
+    },
+    {
+      "path": "opportunity_view.py",
+      "action": "modified",
+      "reason": "فقط پیام خالی public اصلاح شد؛ شاخه و محاسبه محلی ثابت"
+    },
+    {
+      "path": "public_advanced.py",
+      "action": "modified",
+      "reason": "فقط توضیحات عمومی از collector به Export تغییر کرد"
+    },
+    {
+      "path": "public_export.py",
+      "action": "created",
+      "reason": "قرارداد حداقلی allowlist، هش، زمان، نوع، محیط و reader محدود؛ بدون استخراج خودکار DB"
+    },
+    {
+      "path": "research/__init__.py",
+      "action": "created",
+      "reason": "namespace افزایشی در همین پروژه"
+    },
+    {
+      "path": "research/contracts.py",
+      "action": "created",
+      "reason": "نوع‌های مستقل ScannerEvidence/ResearchDecision بدون الگوریتم/DB/HTTP"
+    },
+    {
+      "path": "runtime_policy.py",
+      "action": "created",
+      "reason": "نقش‌های اجرا و منع ارتقا از public/reader به collector"
+    },
+    {
+      "path": "tests/fixtures/phase2a_baseline.json",
+      "action": "created",
+      "reason": "هش ورودی و ۲۴ خروجی baseline و UI؛ از سورس مبنا، نه خروجی جدید"
+    },
+    {
+      "path": "tests/phase2a_snapshot.py",
+      "action": "created",
+      "reason": "harness قطعی شواهد پیش از تغییر"
+    },
+    {
+      "path": "tests/public_export_helpers.py",
+      "action": "created",
+      "reason": "fixture فقط مصنوعی برای فایل منتخب؛ شناسه عددی رشته‌ای ساختگی"
+    },
+    {
+      "path": "tests/test_cloud.py",
+      "action": "modified",
+      "reason": "جایگزینی انتظار collector عمومی با منع سخت‌گیرانه؛ رفتار قدیمی ممنوع شده"
+    },
+    {
+      "path": "tests/test_local_only_policy.py",
+      "action": "created",
+      "reason": "مرز نقش، موتور، کلاینت ساخته‌شده قبلی، launcher، Telegram و worker مستقیم"
+    },
+    {
+      "path": "tests/test_public_advanced.py",
+      "action": "modified",
+      "reason": "تطبیق فقط AppTest عمومی با Export مصنوعی؛ تست‌های SQL حفظ شدند"
+    },
+    {
+      "path": "tests/test_public_export_contract.py",
+      "action": "created",
+      "reason": "schema/hash/count/allowlist/type/source/time و موارد خرابی/ابهام"
+    },
+    {
+      "path": "tests/test_public_export_freshness.py",
+      "action": "created",
+      "reason": "قدیمی، نبود فایل، fallback حافظه‌ای، demo/unknown و restart"
+    },
+    {
+      "path": "tests/test_public_reader_no_network.py",
+      "action": "created",
+      "reason": "AppTest نبود/خرابی Export؛ سه و یازده تب بدون شبکه/DB/worker حفظ می‌شوند"
+    },
+    {
+      "path": "tests/test_research_contracts.py",
+      "action": "created",
+      "reason": "استقلال پژوهش، NOT_EVALUATED، None و عدم تبدیل SCREEN به GATE"
+    },
+    {
+      "path": "tests/test_scanner_regression_phase2a.py",
+      "action": "created",
+      "reason": "A01 با ورودی‌ها و تمام خروجی‌های ثبت‌شده و UI"
+    },
+    {
+      "path": "volume_history.py",
+      "action": "modified",
+      "reason": "guard ساخت/شروع worker/درخواست؛ فرمول‌ها و cache ثابت"
+    },
+    {
+      "path": "tests/test_public_export_review_fix.py",
+      "action": "created",
+      "reason": "اصلاح مستقل FIX-01/FIX-02 و تست/گزارش آن"
+    },
+    {
+      "path": "docs/PHASE_2A_REVIEW_FIX_REPORT_FA.md",
+      "action": "created",
+      "reason": "اصلاح مستقل FIX-01/FIX-02 و تست/گزارش آن"
+    }
+  ],
+  "deleted_files": [],
+  "limitations": [
+    "Native Windows/Tk، دریافت واقعی TSETMC و ارسال واقعی Telegram: NOT TESTED؛ هیچ ادعای تأیید زنده نیست.",
+    "Runtime roles/--ack-local احراز فیزیکی دستگاه نیستند؛ کتابخانه محلی پیش‌فرض فراخواننده trusted-local را برای سازگاری فرض می‌کند. کد دلخواه Python خارج از مسیرهای برنامه sandbox نشده است.",
+    "انتشار عمومی و انتقال خودکار Export، scope انتشار داده واقعی و احراز ناشر جداگانه‌اند؛ hash امضا نیست.",
+    "پیش‌فرض تازگی ۹۰ ثانیه پیشنهادی و قابل تنظیم است؛ خارج جلسه STALE، بدون تقویم جدید تعطیلات.",
+    "fallback فقط آخرین فایل معتبر در حافظه همان فرایند است؛ پس از restart بدون فایل معتبر No Data.",
+    "بانک دائمی/revision/retention و شکاف source در جدول‌های legacy و replay unknown عمداً اصلاح نشده‌اند.",
+    "مقایسه regression محدود به fixtureهای ثبت‌شده است؛ همه حالت‌های بازار یا سودآوری را اثبات نمی‌کند. UI prose/screenshot جزو هش جدول‌ها نیست."
+  ],
+  "rollback": {
+    "folder": "/workspace/phase2a-review-fix/rollback",
+    "mode": "all-hashes-check-before-write",
+    "tested_on_copy": true,
+    "production_applied": false
+  },
+  "backlog": [
+    "2-B identity/units",
+    "2-P durable schema/migrations",
+    "2-T full import/export",
+    "2-TH financial data",
+    "stage3 scoring/valuation/K/risk",
+    "stage4 research UI",
+    "stage5 full research validation"
+  ],
+  "diagnostic_runs": {
+    "initial_targeted_failures": 3,
+    "description": "مشکلات اعتبارسنجی Export کشف و در کد رفع شدند؛ golden/تست‌های baseline تغییر نکردند. یکی از اجراهای هدفمند نخست از مسیر checkout بود ولی DBهایش موقت و شبکه مسدود بود؛ نتیجه نهایی از کپی ایزوله اجرا شد."
+  },
+  "review_fix": {
+    "status": "READY FOR REVIEW",
+    "baseline": {
+      "collected": 870,
+      "passed": 870,
+      "failed": 0,
+      "skipped": 0,
+      "xfailed": 0,
+      "seconds": 40.194
+    },
+    "final": {
+      "collected": 909,
+      "passed": 909,
+      "failed": 0,
+      "skipped": 0,
+      "xfailed": 0,
+      "seconds": 40.512
+    },
+    "pre_fix_reproductions": {
+      "empty": "FRESH",
+      "negative_score": "FRESH"
+    },
+    "file_freshness": "generated_at only; separate from market status",
+    "market_freshness": "requires current stock/sector/active episode with numeric financial evidence and observation clock",
+    "semantic_bounds": {
+      "scores": "[0,100]",
+      "prices": "positive",
+      "volumes_counts_buyer_power": "nonnegative",
+      "ownership_shares": "[0,1]",
+      "signed": "net flows, ownership net ratios, changes and returns",
+      "unbounded": "positive volume/power/participation ratios have no invented maximum"
+    },
+    "models_unchanged": true,
+    "database_unchanged": true,
+    "rollback_original_preserved": true
+  }
+}
