@@ -1,0 +1,523 @@
+{
+  "schema": "phase2c-validation-v1",
+  "date_tehran": "2026-12-09",
+  "status": "READY FOR REVIEW",
+  "baseline_package_sha256": "1f18824ed1193edb4e2dad498c93663e63bfcd8cbb094f8ecf4327aba3feadd1",
+  "branch": "level-one-preview",
+  "head": "c732274f431edafc14608fdeef24753f0b5d50fb",
+  "working_tree_identification": "157/157 reference file hashes identical; only Phase2C additions",
+  "baseline_tests": {
+    "collected": 1118,
+    "passed": 1118,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "xfailed": 0,
+    "xpassed": 0,
+    "duration_seconds": 40.416
+  },
+  "final_tests": {
+    "collected": 1229,
+    "passed": 1229,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "xfailed": 0,
+    "xpassed": 0,
+    "duration_seconds": 44.821
+  },
+  "targeted_tests": {
+    "new_cases": 111,
+    "evidence": "after.xml"
+  },
+  "test_families": {
+    "MIG": [
+      "test_MIG01_empty",
+      "test_MIG02_04_08_25_legacy_copy",
+      "test_MIG09_repeat",
+      "test_MIG10_12_drift[DROP TRIGGER research_migrations_update; UPDATE research_migrations SET checksum='wrong'-migration_checksum_mismatch]",
+      "test_MIG10_12_drift[DROP TRIGGER research_migrations_update; UPDATE research_migrations SET expected_previous=2-migration_ledger_invalid]",
+      "test_MIG10_12_drift[DROP TRIGGER research_sources_update-research_schema_drift]",
+      "test_MIG10_12_drift[ALTER TABLE legacy ADD COLUMN unexpected TEXT-legacy_schema_drift]",
+      "test_MIG13_16_rollback[ddl]",
+      "test_MIG13_16_rollback[before_ledger]",
+      "test_MIG13_16_rollback[before_commit]",
+      "test_MIG18_20_paths",
+      "test_MIG21_import_no_io",
+      "test_MIG22_corrupt",
+      "test_MIG23_disk_full",
+      "test_MIG24_CON03_concurrent",
+      "test_MIG10_version_mismatch",
+      "test_MIG20_cli_always_copy"
+    ],
+    "ARC": [
+      "test_ARC01_07_10_20_roundtrip[sector_snapshots]",
+      "test_ARC01_07_10_20_roundtrip[stock_metric_logs]",
+      "test_ARC01_07_10_20_roundtrip[buy_signals]",
+      "test_ARC01_07_10_20_roundtrip[opportunity_episodes]",
+      "test_ARC01_07_10_20_roundtrip[opportunity_cycles]",
+      "test_ARC08_09_volume",
+      "test_ARC11_pending[buy_signals]",
+      "test_ARC11_pending[signal_events]",
+      "test_ARC11_pending[opportunity_events]",
+      "test_ARC12_16_failure_atomic[exception]",
+      "test_ARC12_16_failure_atomic[hash]",
+      "test_ARC12_16_failure_atomic[missing]",
+      "test_ARC12_16_failure_atomic[before_purge]",
+      "test_ARC12_16_failure_atomic[before_commit]",
+      "test_ARC15_17_19_recovery",
+      "test_ARC21_latest_only",
+      "test_ARC22_CON08_concurrent",
+      "test_ARC22_real_writer_transaction"
+    ],
+    "REV": [
+      "test_REV09_sql_cycle",
+      "test_REV01_06_10",
+      "test_REV09_parent_conflict"
+    ],
+    "PIT": [
+      "test_REP19_20_PIT15_parent_and_old_run",
+      "test_PIT09_registered_proof",
+      "test_PIT01_05[-1-NO_DATA-None]",
+      "test_PIT01_05[0-VALID-100.0000000000000001]",
+      "test_PIT01_05[1-VALID-100.0000000000000001]",
+      "test_PIT01_05[86400-VALID-101.0000000000000001]",
+      "test_PIT01_05[90000-VALID-101.0000000000000001]",
+      "test_PIT06_07_10_11_14_quarantine[LOCAL_USER_FILE-times0]",
+      "test_PIT06_07_10_11_14_quarantine[LOCAL_USER_FILE-times1]",
+      "test_PIT06_07_10_11_14_quarantine[CODAL_OFFICIAL_REPORT-times2]",
+      "test_PIT06_07_10_11_14_quarantine[TSETMC_HISTORY-times3]",
+      "test_PIT06_07_10_11_14_quarantine[UNKNOWN-times4]",
+      "test_PIT12_ambiguity",
+      "test_PIT08_no_replay_proof"
+    ],
+    "REP": [
+      "test_REP18_22_final_durable_copy",
+      "test_REP01_04_09_11_14_26",
+      "test_REP25_artifact[None]",
+      "test_REP25_artifact[wrong private input]",
+      "test_REP02_03_24_quarantine",
+      "test_REP05_alias_ambiguity",
+      "test_REP06_23_env",
+      "test_REP08_10_decimal_null_zero",
+      "test_REP12_rule_conflict",
+      "test_REP15_incomplete",
+      "test_REP16_18_immutability_sql[UPDATE-research_runs]",
+      "test_REP16_18_immutability_sql[UPDATE-research_evidence]",
+      "test_REP16_18_immutability_sql[UPDATE-research_sources]",
+      "test_REP16_18_immutability_sql[UPDATE-research_rules]",
+      "test_REP16_18_immutability_sql[UPDATE-research_revisions]",
+      "test_REP16_18_immutability_sql[UPDATE-research_artifacts]",
+      "test_REP16_18_immutability_sql[UPDATE-research_instruments]",
+      "test_REP16_18_immutability_sql[UPDATE-research_run_rules]",
+      "test_REP16_18_immutability_sql[UPDATE-research_models]",
+      "test_REP16_18_immutability_sql[DELETE-research_runs]",
+      "test_REP16_18_immutability_sql[DELETE-research_evidence]",
+      "test_REP16_18_immutability_sql[DELETE-research_sources]",
+      "test_REP16_18_immutability_sql[DELETE-research_rules]",
+      "test_REP16_18_immutability_sql[DELETE-research_revisions]",
+      "test_REP16_18_immutability_sql[DELETE-research_artifacts]",
+      "test_REP16_18_immutability_sql[DELETE-research_instruments]",
+      "test_REP16_18_immutability_sql[DELETE-research_run_rules]",
+      "test_REP16_18_immutability_sql[DELETE-research_models]",
+      "test_REP19_20_PIT15_parent_and_old_run",
+      "test_REP21_missing_and_value_binding",
+      "test_REPRO_FIX01_operational_receipt_after_cutoff_cannot_be_eligible",
+      "test_REPRO_FIX02_history_without_session_is_not_eligible",
+      "test_REPRO_FIX03_valid_declared_fact_cannot_hide_missing_publication",
+      "test_REPRO_FIX04_demo_alias_cannot_verify_actual_identity",
+      "test_FIX03_official_publication_shared_across_source_and_evidence[None-CODAL_OFFICIAL_REPORT]",
+      "test_FIX03_official_publication_shared_across_source_and_evidence[None-OFFICIAL_FUND_REPORT]",
+      "test_FIX03_official_publication_shared_across_source_and_evidence[published1-CODAL_OFFICIAL_REPORT]",
+      "test_FIX03_official_publication_shared_across_source_and_evidence[published1-OFFICIAL_FUND_REPORT]",
+      "test_PIT06_07_10_11_14_quarantine[CODAL_OFFICIAL_REPORT-times2]"
+    ],
+    "SEC": [
+      "test_SEC01_02_invalid_identifier",
+      "test_SEC03_04_backup_traversal",
+      "test_SEC06_07_replay_proof_payload[{\"schema\":\"wrong\"}]",
+      "test_SEC06_07_replay_proof_payload[not utf8\\xff]",
+      "test_SEC06_07_replay_proof_payload[{\"record\":{\"$map\":{\"schema\":\"historical-version-proof-v1\"}},\"schema_version\":\"research-data-v1\"}]",
+      "test_SEC08_paths_not_in_errors",
+      "test_SEC09_11_network_guard_active",
+      "test_SEC12_cloud_and_env_override"
+    ],
+    "CON": [
+      "test_ARC22_CON08_concurrent",
+      "test_PROV08_PROV09_PROV10_PROV11_independent_classification[UNCONFIRMED-metadata3]",
+      "test_CON04_05_lock_and_reader",
+      "test_CON10_real_process_crash[migration]",
+      "test_CON10_real_process_crash[archive]",
+      "test_CON10_real_process_crash[finalize]",
+      "test_CON01_02_06_registration",
+      "test_CON09_finalization",
+      "test_CON07_interrupted_finalization",
+      "test_FIX03_six_labels_preserved_not_promoted[UNCONFIRMED-metadata3]",
+      "test_MIG24_CON03_concurrent"
+    ],
+    "BKP": [
+      "test_BKP_migration_backup_is_separate",
+      "test_BKP01_12_restore",
+      "test_BKP02_WAL",
+      "test_BKP16_new_data_preserved"
+    ]
+  },
+  "migration_tests": "5 database copies + after.xml MIG cases",
+  "archive_tests": "after.xml ARC cases",
+  "revision_tests": "after.xml REV and history_revision_hot_copy",
+  "PIT_tests": "after.xml PIT plus existing Phase2B tests",
+  "security_tests": "after.xml SEC and existing public tests",
+  "concurrency_tests": "after.xml CON, MIG24 and ARC22",
+  "backup_tests": "after.xml BKP; restore and real subprocess crash tests",
+  "rollback_results": "rollback-validation.json and rollback-after.xml",
+  "restore_results": "BKP01_12_restore and BKP_migration_backup_is_separate; all schema/count/hash/FK comparisons pass",
+  "original_database_protection": "original-file-protection.json; all recorded original files unchanged",
+  "schema_fingerprint": "edfa825de1b9349440932c1bd82a1d7b13a1fef10cdc023ca29eca7ea380d62e",
+  "migration_checksum": "ae02bb336b478619b7e43e8482655ee23057cf245c0cc8863cb369f32939ef78",
+  "storage_integrity": "PHASE_2C_STORAGE_INTEGRITY.json",
+  "model_regression_results": {
+    "matched_outputs": 24,
+    "unchanged_reference_source_files": 157
+  },
+  "acceptance_criteria": [
+    {
+      "id": "C-AC01",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "source-preflight.json; 224 package checks in preflight"
+    },
+    {
+      "id": "C-AC02",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "before.xml: 1118"
+    },
+    {
+      "id": "C-AC03",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "regression.json: 24/24"
+    },
+    {
+      "id": "C-AC04",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "source-preflight.json: 157 unchanged"
+    },
+    {
+      "id": "C-AC05",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "all added source under existing project/research"
+    },
+    {
+      "id": "C-AC06",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "migration.py: CopyWorkspace only; no operational research.db"
+    },
+    {
+      "id": "C-AC07",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "storage_inventory_detail.json: 5 copies of existing schemas"
+    },
+    {
+      "id": "C-AC08",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "RESEARCH_STORAGE_INVENTORY.csv + storage_inventory_detail.json; unavailable resources explicit"
+    },
+    {
+      "id": "C-AC09",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "original-file-protection.json"
+    },
+    {
+      "id": "C-AC10",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "MIG18..21 and SEC12"
+    },
+    {
+      "id": "C-AC11",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "MIG01..04; migration.py"
+    },
+    {
+      "id": "C-AC12",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "MIG10..12; research_migrations"
+    },
+    {
+      "id": "C-AC13",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "MIG09 and MIG24"
+    },
+    {
+      "id": "C-AC14",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "storage_integrity.json"
+    },
+    {
+      "id": "C-AC15",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "storage_integrity.json counts/hashes"
+    },
+    {
+      "id": "C-AC16",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "MIG02_04_08_25; inspect_db"
+    },
+    {
+      "id": "C-AC17",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "MIG02_04_08_25; inspect_db"
+    },
+    {
+      "id": "C-AC18",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "ARC01..10"
+    },
+    {
+      "id": "C-AC19",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "ARC12_16_failure_atomic"
+    },
+    {
+      "id": "C-AC20",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "ARC01_07_10_20_roundtrip"
+    },
+    {
+      "id": "C-AC21",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "history_revision_hot_copy + REV01_06_10"
+    },
+    {
+      "id": "C-AC22",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "history_revision_hot_copy; immutable triggers"
+    },
+    {
+      "id": "C-AC23",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "PIT01_05 + PIT09_registered_proof"
+    },
+    {
+      "id": "C-AC24",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "PIT06_07_10_11_14; all Phase2B review-fix tests"
+    },
+    {
+      "id": "C-AC25",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "PIT12_ambiguity"
+    },
+    {
+      "id": "C-AC26",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "REP06_23_env + original research isolation tests"
+    },
+    {
+      "id": "C-AC27",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "history_revision_hot_copy UNKNOWN; Phase2B legacy provenance tests"
+    },
+    {
+      "id": "C-AC28",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "REP18_22_final_durable_copy + cross_store_reference_recovery"
+    },
+    {
+      "id": "C-AC29",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "REP16_18_immutability_sql; new_evidence_cannot_join_finalized_run"
+    },
+    {
+      "id": "C-AC30",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "REP19_20_PIT15_parent_and_old_run"
+    },
+    {
+      "id": "C-AC31",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "register_model_version/rule_version/create_run; model_version_conflict; prompt/config/input hashes"
+    },
+    {
+      "id": "C-AC32",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "REP02_03_24_quarantine"
+    },
+    {
+      "id": "C-AC33",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "REP08_10_decimal_null_zero + REP01_04_09_11_14_26"
+    },
+    {
+      "id": "C-AC34",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "BKP01_12_restore + BKP02_WAL"
+    },
+    {
+      "id": "C-AC35",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "BKP01_12_restore + migration_backup_is_separate"
+    },
+    {
+      "id": "C-AC36",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "MIG13_16_rollback + CON10_real_process_crash"
+    },
+    {
+      "id": "C-AC37",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "rollback-after.xml: 1118"
+    },
+    {
+      "id": "C-AC38",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "backup-preservation.json + rollback-validation.json"
+    },
+    {
+      "id": "C-AC39",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "CON01_02_06, CON09, ARC22_real_writer_transaction, MIG24"
+    },
+    {
+      "id": "C-AC40",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "CON07_interrupted_finalization + CON10_real_process_crash"
+    },
+    {
+      "id": "C-AC41",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "MIG23_disk_full; free_space; SQLite transaction rollback"
+    },
+    {
+      "id": "C-AC42",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "original Local-Only tests + SEC12 + public_repository_denied"
+    },
+    {
+      "id": "C-AC43",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "all existing public_export contract/freshness/review-fix/closure tests"
+    },
+    {
+      "id": "C-AC44",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "all 183 Phase2B contract tests and review fixes preserved"
+    },
+    {
+      "id": "C-AC45",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "after.xml"
+    },
+    {
+      "id": "C-AC46",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "package allowlist + privacy-validation.json"
+    },
+    {
+      "id": "C-AC47",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "network-isolation.json"
+    },
+    {
+      "id": "C-AC48",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "reserved NULL financial payloads; no financial engine changes"
+    },
+    {
+      "id": "C-AC49",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "performance.json + DATA_RETENTION_AND_ARCHIVE_POLICY_FA.md"
+    },
+    {
+      "id": "C-AC50",
+      "status": "PASS",
+      "scope": "offline copy-only; production not activated",
+      "evidence": "no new stage/commit/push/deploy; git branch/head unchanged"
+    }
+  ],
+  "limitations": [
+    "Windows Native: NOT TESTED; Windows junction behavior only guarded by available reparse metadata; no native claim.",
+    "Actual user Windows database and market collection: NOT TESTED; unavailable/no collection authorized.",
+    "Production activation: NO. Legacy cleanup/upsert/latest_only still unchanged and require separately approved integration.",
+    "No global atomic snapshot/purge across DB files or artifacts. Per-file SQLite consistency; dependency file change detection only.",
+    "Capabilities/immutable triggers protect API mistakes, not an OS owner able to alter files or drop triggers.",
+    "Existing live labels remain UNKNOWN; historical attestation hashes do not prove external authenticity.",
+    "ICU Persian calendar depends on the existing local ICU library; no download/fallback; prior limitation preserved.",
+    "Retention storage grows permanently; measured synthetic sizes 100/1000 rows are not Windows production capacity guarantees.",
+    "Recovery exports archived records read-only, never repopulates/requeues live alert outboxes.",
+    "Backup uses explicit dependency list, not discovery of every private directory. Multi-file production writer coordination is future work.",
+    "In-memory inventory/sort hashing uses memory proportional to table size; large real databases require separately measured capacity.",
+    "Raw market/fundamental/NAV files missing here; no financial importer/decision engine/filter stage implemented."
+  ],
+  "production_activation": false,
+  "windows_native": "NOT TESTED",
+  "actual_user_database": "NOT TESTED",
+  "live_market_collection": "NOT TESTED / not performed",
+  "added_files_sha256": {
+    "docs/DATABASE_BACKUP_RESTORE_RUNBOOK_FA.md": "8bee5109bf6b951a44a2a949d54c1fd63cbfbe601b4f33d6bf3a9e9d1831be55",
+    "docs/DATA_RETENTION_AND_ARCHIVE_POLICY_FA.md": "923e98958934038300969cc423312fe58abbbb0117ff9076e748f86ebb5a8708",
+    "docs/PHASE_2C_IMPLEMENTATION_REPORT_FA.md": "eb2e137a7d39420cc1234ad58c0441b03fd04dc4f551ff99487f80312f7e989f",
+    "docs/PHASE_2C_STORAGE_INTEGRITY.json": "16d0caf9e2c5d33d16df75886338fa1ee503b90cf6a86c460640e07752896218",
+    "docs/RESEARCH_DATABASE_SCHEMA_FA.md": "bb1f279f978835c93210b381b9062bb3f97458919ffda7f665f1e0761b3373fa",
+    "docs/RESEARCH_MIGRATION_RUNBOOK_FA.md": "43c1272077e014da60193b27cfc86b7a911acf83e7bd5539edc4d251ba612803",
+    "docs/RESEARCH_STORAGE_INVENTORY.csv": "98a5b0f3e7561020afd451e6322492905a13070ca267a5d94f1573f3355e86c4",
+    "research/archive.py": "bd43b7f5150cc78e31122bd040b4a6847f477a3a615eb582ef900988a09e6fa0",
+    "research/history_revision.py": "778e670c81104a34f47ca981e5d97a9d3a8c03a94febeeb86d20f3e6f08edb37",
+    "research/migration.py": "bee56f384953ec342f69f35b80cfa5f650addc32f2363aee375843904783c77f",
+    "research/migrations/0001_research.sql": "d30afbcb8e78c230181ed55184f0b05d317d2ac7ccfe6c2361cc907b1129adfa",
+    "research/repository.py": "7fb7c1dde5f684b37d52a4e68d531cab1526a7b05b19963215ff56b7871a2b7e",
+    "research/revisions.py": "bf182b206804ed685e1c2cd57886b3261f8c77bab6269c509308edab8a4a03af",
+    "research/storage.py": "733578765f3abd194fad77a0d26fe0c3ec683d85db1e37f15c104ff682c4fea1",
+    "tests/test_research_archive.py": "0092b3f9e53ba09b356709e37cd508cc6bdb831c02ac217160a1942dccf977c5",
+    "tests/test_research_recovery.py": "46246297c2adc6638e7235ed67a1bf7c677e7758d7992c0f9ae6028651b40b4e",
+    "tests/test_research_repository.py": "0e1443694b6430c2c906708d8055771d20016d19287be00ff95723e4ee118513",
+    "tests/test_research_revisions.py": "ba5c96f357df11917e4d577f78ad277891d28a5f39debd0405adb0e1d7d47a34",
+    "tests/test_research_storage.py": "b2146c7d090e9a199e36a1ea8eaac199fd59b325f645dd47ab36c5d602662f2f"
+  }
+}
